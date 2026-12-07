@@ -26,7 +26,7 @@ const DEFAULTS = {
   priority: "Lowest ticket price"
 };
 
-// Temporary watch list (will add persistent storage later)
+// Temporary watch list
 const watches = new Map();
 
 bot.onText(/^\/start$/, async (msg) => {
@@ -36,14 +36,15 @@ bot.onText(/^\/start$/, async (msg) => {
 
 আমি Star Cineplex-এর movie ticket alert system।
 
-/movie list দেখতে /movies
-সিনেমা monitor করতে /watch Movie Name
-তালিকা দেখতে /list
-বন্ধ করতে /stop
-Status দেখতে /status
-Help পেতে /help
+/movies - Movie list
+/watch Movie Name - Monitor movie
+/list - Monitoring list
+/stop - Stop monitoring
+/status - Bot status
+/testsite - Website connection test
+/help - Help
 
-তোমার default branch, format ও seat settings আগে থেকেই নির্ধারিত।`
+তোমার default settings আগে থেকেই নির্ধারিত।`
   );
 });
 
@@ -58,6 +59,7 @@ bot.onText(/^\/help$/, async (msg) => {
 /stop Movie Name - Stop a movie
 /stop - Stop all monitoring
 /status - Bot status
+/testsite - Test website connection
 
 ⚙️ Default Settings
 Branches: Bashundhara, Shimanto, Centrepoint
@@ -70,17 +72,13 @@ Priority: Lowest price`
 bot.onText(/^\/movies$/, async (msg) => {
   await bot.sendMessage(
     msg.chat.id,
-    "🎬 Live movie list integration is being prepared. Please use /watch Movie Name to add a movie."
+    "🎬 Live movie list integration is being prepared."
   );
 });
 
 bot.onText(/^\/watch(?:@\w+)?\s+(.+)$/i, async (msg, match) => {
   const movie = match[1].trim();
   const chatId = msg.chat.id;
-
-  if (!movie) {
-    return bot.sendMessage(chatId, "ব্যবহার: /watch Movie Name");
-  }
 
   if (!watches.has(chatId)) {
     watches.set(chatId, new Set());
@@ -99,7 +97,7 @@ bot.onText(/^\/watch(?:@\w+)?\s+(.+)$/i, async (msg, match) => {
 💺 Seats: ${DEFAULTS.seats.join(", ")}
 💰 Priority: ${DEFAULTS.priority}
 
-Note: Live ticket monitoring will be activated after the Cineplex integration is completed.`
+⚠️ Live monitoring is not active yet.`
   );
 });
 
@@ -107,7 +105,10 @@ bot.onText(/^\/list$/, async (msg) => {
   const movies = [...(watches.get(msg.chat.id) || [])];
 
   if (!movies.length) {
-    return bot.sendMessage(msg.chat.id, "তোমার monitoring list এখন খালি।");
+    return bot.sendMessage(
+      msg.chat.id,
+      "তোমার monitoring list এখন খালি।"
+    );
   }
 
   await bot.sendMessage(
@@ -132,7 +133,7 @@ bot.onText(/^\/stop(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
     );
 
     if (!existing) {
-      return bot.sendMessage(chatId, "এই movie monitoring list-এ পাওয়া যায়নি।");
+      return bot.sendMessage(chatId, "এই movie পাওয়া যায়নি।");
     }
 
     list.delete(existing);
@@ -140,7 +141,7 @@ bot.onText(/^\/stop(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
   }
 
   watches.delete(chatId);
-  await bot.sendMessage(chatId, "🛑 সব movie monitoring list থেকে সরানো হয়েছে।");
+  await bot.sendMessage(chatId, "🛑 সব movie monitoring বন্ধ করা হয়েছে।");
 });
 
 bot.onText(/^\/status$/, async (msg) => {
@@ -159,9 +160,69 @@ bot.onText(/^\/status$/, async (msg) => {
   );
 });
 
+// Render website connectivity test (read-only)
+bot.onText(/^\/testsite$/, async (msg) => {
+  const chatId = msg.chat.id;
+
+  await bot.sendMessage(
+    chatId,
+    "🔎 Render থেকে Star Cineplex website পরীক্ষা করছি..."
+  );
+
+  const targets = [
+    "https://starcineplex.com/",
+    "https://ticket.cineplexbd.com/"
+  ];
+
+  const results = [];
+
+  for (const url of targets) {
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        redirect: "follow",
+        headers: {
+          accept: "text/html,application/xhtml+xml"
+        },
+        signal: AbortSignal.timeout(15000)
+      });
+
+      const html = await response.text();
+
+      const challenge =
+        /cloudflare|cf-challenge|checking your browser|verify you are human/i.test(html);
+
+      const title =
+        html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
+          ?.replace(/\s+/g, " ")
+          .trim();
+
+      results.push(
+        `URL: ${url}
+HTTP: ${response.status}
+Final URL: ${response.url}
+Cloudflare challenge: ${challenge ? "YES" : "NO"}
+Page title: ${title || "Not detected"}`
+      );
+
+    } catch (error) {
+      results.push(
+        `URL: ${url}
+Connection error: ${error.name}: ${error.message}`
+      );
+    }
+  }
+
+  await bot.sendMessage(
+    chatId,
+    "🧪 Render connectivity test\n\n" +
+    results.join("\n\n") +
+    "\n\nএটি শুধু connection test। Seat monitoring এখনো চালু হয়নি।"
+  );
+});
+
 bot.on("polling_error", (error) => {
   console.error("Telegram polling error:", error.message);
 });
 
 console.log("Siam Cineplex Alert Bot is running!");
-  
