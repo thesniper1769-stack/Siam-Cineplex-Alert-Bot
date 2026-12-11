@@ -1,11 +1,11 @@
-
 import TelegramBot from "node-telegram-bot-api";
 import dotenv from "dotenv";
+import fs from "node:fs/promises";
+import path from "node:path";
 
 dotenv.config();
 
 const token = process.env.BOT_TOKEN;
-
 if (!token) {
   console.error("BOT_TOKEN environment variable is missing!");
   process.exit(1);
@@ -13,7 +13,14 @@ if (!token) {
 
 const bot = new TelegramBot(token, { polling: true });
 
-// Permanent default monitoring settings
+const API = "https://api.kichole.com";
+const MOVIES_URL = API + "/catalog/api/movies?listing=active&orgId=0ab00001-0000-0000-0000-000000000001";
+const SHOWS_URL = API + "/inventory/api/shows";
+const POLL_INTERVAL_MS = Math.max(60000, Number(process.env.POLL_INTERVAL_MS || 120000));
+const DATA_DIR = process.env.DATA_DIR || "./data";
+const WATCHES_FILE = path.join(DATA_DIR, "watches.json");
+const STATE_FILE = path.join(DATA_DIR, "seat-state.json");
+
 const DEFAULTS = {
   branches: ["Bashundhara", "Shimanto", "Centrepoint"],
   formats: ["2D", "3D"],
@@ -26,203 +33,452 @@ const DEFAULTS = {
   priority: "Lowest ticket price"
 };
 
-// Temporary watch list
-const watches = new Map();
+const VENUES = {
+  "8be12859-1385-45b6-89da-46ab8154ea3d": "Bashundhara City",
+  "9dfeb55a-5db5-48a1-b54b-312b94be94b6": "Shimanto Shambhar",
+  "1ab63a71-af64-444f-85aa-d682bfd2609c": "Centrepoint Uttara"
+};
 
-bot.onText(/^\/start$/, async (msg) => {
-  await bot.sendMessage(
-    msg.chat.id,
-    `🎬 Welcome to Siam Cineplex Alert Bot!
+let watches = {};
+let seatState = {};
+let movieCache = [];
+let movieCacheAt = 0;
+let showDetailCache = new Map();
+let scanRunning = false;
+let lastScanAt = null;
+let lastScanError = null;
 
-আমি Star Cineplex-এর movie ticket alert system।
+function bangladeshDate() {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Dhaka",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date());
+  const values = {};
+  for (const part of parts) values[part.type] = part.value;
+  return values.year + "-" + values.month + "-" + values.day;
+}
 
-/movies - Movie list
-/watch Movie Name - Monitor movie
-/list - Monitoring list
-/stop - Stop monitoring
-/status - Bot status
-/testsite - Website connection test
-/help - Help
+function normalize(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
 
-তোমার default settings আগে থেকেই নির্ধারিত।`
-  );
-});
+function movieTitle(movie) {
+  return movie?.title?.en || movie?.title?.bn || movie?.name || movie?.slug || "Unknown movie";
+}
 
-bot.onText(/^\/help$/, async (msg) => {
-  await bot.sendMessage(
-    msg.chat.id,
-    `📌 Available Commands
-
-/movies - Available movies
-/watch Movie Name - Monitor a movie
-/list - Your monitoring list
-/stop Movie Name - Stop a movie
-/stop - Stop all monitoring
-/status - Bot status
-/testsite - Test website connection
-
-⚙️ Default Settings
-Branches: Bashundhara, Shimanto, Centrepoint
-Formats: 2D and 3D
-Seats: G10-G12, H10-H12, J10-J12, K10-K12
-Priority: Lowest price`
-  );
-});
-
-bot.onText(/^\/movies$/, async (msg) => {
-  await bot.sendMessage(
-    msg.chat.id,
-    "🎬 Live movie list integration is being prepared."
-  );
-});
-
-bot.onText(/^\/watch(?:@\w+)?\s+(.+)$/i, async (msg, match) => {
-  const movie = match[1].trim();
-  const chatId = msg.chat.id;
-
-  if (!watches.has(chatId)) {
-    watches.set(chatId, new Set());
+function extractArray(payload, keys = []) {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== "object") return [];
+  for (const key of keys) {
+    if (Array.isArray(payload[key])) return payload[key];
   }
+  for (const key of ["data", "result", "items", "shows", "movies"]) {
+    if (Array.isArray(payload[key])) return payload[key];
+    if (payload[key] && typeof payload[key] === "object") {
+      for (const nested of keys) {
+        if (Array.isArray(payload[key][nested])) return payload[key][nested];
+      }
+    }
+  }
+  return [];
+}
 
-  watches.get(chatId).add(movie);
+async function apiGet(url) {
+  const response = await fetch(url, {
+    method: "GET",
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(20000)
+  });
+  if (!response.ok) throw new Error("API HTTP " + response.status + " for " + url);
+  return response.json();
+}
 
-  await bot.sendMessage(
-    chatId,
-    `✅ Added to monitoring list!
+async function loadJson(file, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(file, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") console.error("Could not read " + file + ":", error.message);
+    return fallback;
+  }
+}
 
-🎬 Movie: ${movie}
+async function saveJson(file, value) {
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const temporary = file + ".tmp";
+  await fs.writeFile(temporary, JSON.stringify(value, null, 2), "utf8");
+  await fs.rename(temporary, file);
+}
 
-📍 Branches: ${DEFAULTS.branches.join(", ")}
-🎥 Formats: ${DEFAULTS.formats.join(", ")}
-💺 Seats: ${DEFAULTS.seats.join(", ")}
-💰 Priority: ${DEFAULTS.priority}
+async function loadStorage() {
+  watches = await loadJson(WATCHES_FILE, {});
+  seatState = await loadJson(STATE_FILE, {});
+  if (!watches || typeof watches !== "object" || Array.isArray(watches)) watches = {};
+  if (!seatState || typeof seatState !== "object" || Array.isArray(seatState)) seatState = {};
+}
 
-⚠️ Live monitoring is not active yet.`
-  );
-});
+async function getMovies(force = false) {
+  if (!force && movieCache.length && Date.now() - movieCacheAt < 5 * 60 * 1000) {
+    return movieCache;
+  }
+  const payload = await apiGet(MOVIES_URL);
+  movieCache = extractArray(payload, ["movies"]).filter(movie => movie && movie.id);
+  movieCacheAt = Date.now();
+  return movieCache;
+}
 
-bot.onText(/^\/list$/, async (msg) => {
-  const movies = [...(watches.get(msg.chat.id) || [])];
+async function getShows() {
+  const payload = await apiGet(SHOWS_URL);
+  return extractArray(payload, ["shows"]);
+}
 
-  if (!movies.length) {
-    return bot.sendMessage(
-      msg.chat.id,
-      "তোমার monitoring list এখন খালি।"
+function showIsInFuture(show) {
+  const date = String(show.date || "").slice(0, 10);
+  if (!date) return false;
+  const today = bangladeshDate();
+  if (date < today) return false;
+  if (date > today) return true;
+
+  const time = String(show.time || "").slice(0, 5);
+  const match = time.match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return true;
+  const showTime = new Date(date + "T" + match[1].padStart(2, "0") + ":" + match[2] + ":00+06:00");
+  return showTime.getTime() > Date.now();
+}
+
+function showFormat(show) {
+  return String(show.format || show.showFormat || "").toUpperCase();
+}
+
+function priceFromDetails(details) {
+  const values = [];
+  function walk(value, key = "") {
+    if (typeof value === "number" && Number.isFinite(value) && /(price|amount|value|vip|premium|regular|standard)/i.test(key)) {
+      if (value > 0) values.push(value);
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) walk(item, key);
+      return;
+    }
+    if (value && typeof value === "object") {
+      for (const [childKey, childValue] of Object.entries(value)) walk(childValue, childKey);
+    }
+  }
+  walk(details?.pricing || details?.price || details?.ticketPricing || {});
+  if (!values.length) return null;
+  const raw = Math.min(...values);
+  return raw >= 10000 ? raw / 100 : raw;
+}
+
+async function getShowDetails(showId) {
+  const cached = showDetailCache.get(showId);
+  if (cached && Date.now() - cached.at < 6 * 60 * 60 * 1000) return cached.data;
+  const details = await apiGet(API + "/inventory/api/shows/" + encodeURIComponent(showId));
+  showDetailCache.set(showId, { at: Date.now(), data: details });
+  return details;
+}
+
+function seatLabel(seat) {
+  if (seat.label) return String(seat.label).toUpperCase();
+  if (seat.row !== undefined && seat.column !== undefined) {
+    return String(seat.row).toUpperCase() + String(seat.column);
+  }
+  return "";
+}
+
+function isAvailable(seat) {
+  return String(seat.status || "").toLowerCase() === "available";
+}
+
+function formatPrice(price) {
+  return price === null ? "API-তে পাওয়া যায়নি" : "৳" + price.toLocaleString("en-BD", { maximumFractionDigits: 2 });
+}
+
+function isWatched(chatConfig, title) {
+  if (chatConfig?.all === true) return true;
+  const target = normalize(title);
+  return Array.isArray(chatConfig?.movies) &&
+    chatConfig.movies.some(item => normalize(item) === target);
+}
+
+async function scanOnce() {
+  if (scanRunning) return;
+  scanRunning = true;
+  try {
+    const [movies, shows] = await Promise.all([getMovies(), getShows()]);
+    const nowShowing = movies.filter(movie => movie.isNowShowing === true);
+    const movieById = new Map(nowShowing.map(movie => [movie.id, movie]));
+    const watchedChats = Object.entries(watches).filter(([, config]) =>
+      config && (config.all === true || (Array.isArray(config.movies) && config.movies.length))
     );
-  }
 
-  await bot.sendMessage(
-    msg.chat.id,
-    "🎬 Your Monitoring List:\n\n" +
-    movies.map((movie, i) => `${i + 1}. ${movie}`).join("\n")
-  );
+    if (!watchedChats.length) {
+      lastScanAt = new Date().toISOString();
+      lastScanError = null;
+      return;
+    }
+
+    const candidates = shows.filter(show => {
+      const venue = VENUES[String(show.venueId || "")];
+      const movie = movieById.get(show.movieId);
+      if (!venue || !movie || !show.id) return false;
+      if (!showIsInFuture(show)) return false;
+      if (!DEFAULTS.formats.includes(showFormat(show))) return false;
+      if (String(show.status || "").toLowerCase() !== "selling") return false;
+      return watchedChats.some(([, config]) => isWatched(config, movieTitle(movie)));
+    });
+
+    const alerts = [];
+
+    for (const show of candidates) {
+      try {
+        const [availability, details] = await Promise.all([
+          apiGet(API + "/inventory/api/shows/" + encodeURIComponent(show.id) + "/availability"),
+          getShowDetails(show.id)
+        ]);
+
+        if (availability.onlineSalesOpen === false || availability.salesWindowOpen === false) {
+          continue;
+        }
+
+        const seats = Array.isArray(availability.seats) ? availability.seats : [];
+        const seatMap = new Map(seats.map(seat => [seatLabel(seat), seat]));
+        const movie = movieById.get(show.movieId);
+        const title = movieTitle(movie);
+        const price = priceFromDetails(details);
+        const branch = VENUES[String(show.venueId)];
+        const showKeyPrefix = String(show.id) + ":";
+
+        for (const target of DEFAULTS.seats) {
+          const seat = seatMap.get(target);
+          if (!seat) continue;
+
+          const stateKey = showKeyPrefix + target;
+          const current = isAvailable(seat) ? "available" : String(seat.status || "unknown").toLowerCase();
+          const previous = seatState[stateKey];
+
+          // First observation is a baseline; notify only on a later transition to Available.
+          if (previous !== undefined && previous !== "available" && current === "available") {
+            for (const [chatId, config] of watchedChats) {
+              if (!isWatched(config, title)) continue;
+              alerts.push({
+                chatId,
+                title,
+                branch,
+                date: show.date,
+                time: show.time,
+                format: showFormat(show),
+                seat: target,
+                price,
+                showId: show.id
+              });
+            }
+          }
+          seatState[stateKey] = current;
+        }
+      } catch (error) {
+        console.error("Show scan failed for " + show.id + ":", error.message);
+      }
+    }
+
+    alerts.sort((a, b) => {
+      if (a.price === null && b.price === null) return 0;
+      if (a.price === null) return 1;
+      if (b.price === null) return -1;
+      return a.price - b.price;
+    });
+
+    for (const alert of alerts) {
+      const message =
+        "🎟️ SEAT AVAILABLE!\n\n" +
+        "🎬 Movie: " + alert.title + "\n" +
+        "📍 Branch: " + alert.branch + "\n" +
+        "📅 Date: " + alert.date + "\n" +
+        "🕒 Showtime: " + alert.time + "\n" +
+        "🎥 Format: " + alert.format + "\n" +
+        "💺 Seat: " + alert.seat + "\n" +
+        "💰 Lowest listed ticket price: " + formatPrice(alert.price) + "\n\n" +
+        "Booking site: https://ticket.cineplexbd.com/";
+      try {
+        await bot.sendMessage(alert.chatId, message, { disable_web_page_preview: true });
+      } catch (error) {
+        console.error("Telegram alert failed for chat " + alert.chatId + ":", error.message);
+      }
+    }
+
+    await saveJson(STATE_FILE, seatState);
+    lastScanAt = new Date().toISOString();
+    lastScanError = null;
+  } catch (error) {
+    lastScanError = error.message;
+    console.error("Monitoring scan failed:", error);
+  } finally {
+    scanRunning = false;
+  }
+}
+
+bot.onText(/^\/start(?:@\w+)?$/i, async msg => {
+  await bot.sendMessage(msg.chat.id,
+    "🎬 Welcome to Siam Cineplex Alert Bot!\n\n" +
+    "Star Cineplex seat availability alert system.\n\n" +
+    "/movies - Live Now Showing movie list\n" +
+    "/watch - Monitor all Now Showing movies\n" +
+    "/watch Movie Name - Monitor one movie\n" +
+    "/list - Monitoring list\n" +
+    "/stop - Stop all monitoring\n" +
+    "/stop Movie Name - Stop one movie\n" +
+    "/status - Bot status\n" +
+    "/testsite - Website connection test\n" +
+    "/help - Help\n\n" +
+    "Alert পাওয়া যাবে যখন monitored show-এর target seat unavailable থেকে Available হবে।");
+});
+
+bot.onText(/^\/help(?:@\w+)?$/i, async msg => {
+  await bot.sendMessage(msg.chat.id,
+    "📌 Commands\n\n" +
+    "/movies - Now Showing movie list\n" +
+    "/watch - সব Now Showing movie monitor\n" +
+    "/watch Movie Name - নির্দিষ্ট movie monitor\n" +
+    "/list - Monitoring list\n" +
+    "/stop - সব monitoring বন্ধ\n" +
+    "/stop Movie Name - একটি movie বন্ধ\n" +
+    "/status - Bot status\n" +
+    "/testsite - Website connection test\n\n" +
+    "⚙️ Default: Bashundhara City, Shimanto Shambhar, Centrepoint Uttara; 2D/3D; seats " +
+    DEFAULTS.seats.join(", ") + "; lowest price first.");
+});
+
+bot.onText(/^\/movies(?:@\w+)?$/i, async msg => {
+  try {
+    const movies = (await getMovies()).filter(movie => movie.isNowShowing === true);
+    if (!movies.length) return bot.sendMessage(msg.chat.id, "এখন কোনো Now Showing movie পাওয়া যায়নি।");
+    const lines = movies.map((movie, index) => {
+      const formats = Array.isArray(movie.formats) ? movie.formats.join(", ") : "N/A";
+      return (index + 1) + ". " + movieTitle(movie) + "\n   🎥 " + formats;
+    });
+    await bot.sendMessage(msg.chat.id, "🎬 Now Showing Movies (" + movies.length + ")\n\n" + lines.join("\n\n"));
+  } catch (error) {
+    await bot.sendMessage(msg.chat.id, "❌ Movie API error: " + error.message);
+  }
+});
+
+bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
+  const chatId = String(msg.chat.id);
+  const requested = (match?.[1] || "").trim();
+
+  try {
+    const movies = (await getMovies()).filter(movie => movie.isNowShowing === true);
+    if (!movies.length) {
+      return bot.sendMessage(msg.chat.id, "এখন Now Showing movie list পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করো।");
+    }
+
+    if (!watches[chatId]) watches[chatId] = { all: false, movies: [] };
+
+    if (!requested || normalize(requested) === "all") {
+      watches[chatId].all = true;
+      watches[chatId].movies = [];
+      await saveJson(WATCHES_FILE, watches);
+      return bot.sendMessage(msg.chat.id,
+        "✅ সব Now Showing movie monitoring-এ যোগ হয়েছে!\n\n" +
+        "📍 Branches: " + DEFAULTS.branches.join(", ") + "\n" +
+        "🎥 Formats: 2D, 3D\n💺 Seats: " + DEFAULTS.seats.join(", ") +
+        "\n💰 Priority: Lowest ticket price\n\n" +
+        "Seat unavailable থেকে Available হলে alert পাঠানো হবে।");
+    }
+
+    const found = movies.find(movie => normalize(movieTitle(movie)) === normalize(requested)) ||
+      movies.find(movie => normalize(movieTitle(movie)).includes(normalize(requested)));
+    if (!found) {
+      return bot.sendMessage(msg.chat.id,
+        "❌ এই নামে Now Showing movie পাওয়া যায়নি। /movies দিয়ে সঠিক নাম দেখো।");
+    }
+
+    const title = movieTitle(found);
+    watches[chatId].all = false;
+    if (!watches[chatId].movies.some(item => normalize(item) === normalize(title))) {
+      watches[chatId].movies.push(title);
+    }
+    await saveJson(WATCHES_FILE, watches);
+    await bot.sendMessage(msg.chat.id,
+      "✅ Monitoring list-এ যোগ হয়েছে!\n\n🎬 Movie: " + title +
+      "\n📍 Branches: " + DEFAULTS.branches.join(", ") +
+      "\n🎥 Formats: 2D, 3D\n💺 Target seats: " + DEFAULTS.seats.join(", ") +
+      "\n💰 Priority: Lowest ticket price");
+  } catch (error) {
+    await bot.sendMessage(msg.chat.id, "❌ Watch setup error: " + error.message);
+  }
+});
+
+bot.onText(/^\/list(?:@\w+)?$/i, async msg => {
+  const config = watches[String(msg.chat.id)];
+  if (!config || (!config.all && !(config.movies || []).length)) {
+    return bot.sendMessage(msg.chat.id, "তোমার monitoring list এখন খালি। /watch পাঠিয়ে শুরু করো।");
+  }
+  if (config.all) {
+    return bot.sendMessage(msg.chat.id, "🎬 Monitoring: সব Now Showing movies\n📍 " + DEFAULTS.branches.join(", ") +
+      "\n🎥 2D, 3D\n💺 " + DEFAULTS.seats.join(", "));
+  }
+  await bot.sendMessage(msg.chat.id, "🎬 Your Monitoring List:\n\n" +
+    config.movies.map((movie, index) => (index + 1) + ". " + movie).join("\n"));
 });
 
 bot.onText(/^\/stop(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
-  const chatId = msg.chat.id;
-  const movie = match[1]?.trim();
-  const list = watches.get(chatId);
-
-  if (!list || list.size === 0) {
-    return bot.sendMessage(chatId, "কোনো movie monitoring list-এ নেই।");
+  const chatId = String(msg.chat.id);
+  const requested = (match?.[1] || "").trim();
+  const config = watches[chatId];
+  if (!config || (!config.all && !(config.movies || []).length)) {
+    return bot.sendMessage(msg.chat.id, "কোনো movie monitoring list-এ নেই।");
   }
 
-  if (movie) {
-    const existing = [...list].find(
-      item => item.toLowerCase() === movie.toLowerCase()
-    );
-
-    if (!existing) {
-      return bot.sendMessage(chatId, "এই movie পাওয়া যায়নি।");
-    }
-
-    list.delete(existing);
-    return bot.sendMessage(chatId, `🛑 Stopped: ${existing}`);
+  if (!requested || normalize(requested) === "all") {
+    delete watches[chatId];
+    await saveJson(WATCHES_FILE, watches);
+    return bot.sendMessage(msg.chat.id, "🛑 সব movie monitoring বন্ধ করা হয়েছে।");
   }
 
-  watches.delete(chatId);
-  await bot.sendMessage(chatId, "🛑 সব movie monitoring বন্ধ করা হয়েছে।");
+  if (config.all) {
+    config.all = false;
+    config.movies = [];
+  }
+  const index = (config.movies || []).findIndex(item => normalize(item) === normalize(requested));
+  if (index < 0) return bot.sendMessage(msg.chat.id, "এই movie তোমার monitoring list-এ পাওয়া যায়নি।");
+  const removed = config.movies.splice(index, 1)[0];
+  if (!config.movies.length && !config.all) delete watches[chatId];
+  await saveJson(WATCHES_FILE, watches);
+  await bot.sendMessage(msg.chat.id, "🛑 Stopped: " + removed);
 });
 
-bot.onText(/^\/status$/, async (msg) => {
-  const movies = [...(watches.get(msg.chat.id) || [])];
-
-  await bot.sendMessage(
-    msg.chat.id,
-    `🤖 Bot Status: Online
-
-🎬 Movies in list: ${movies.length}
-📍 Branches: 3
-🎥 Formats: 2
-💺 Seats monitored: 12
-
-⚠️ Live ticket monitoring is not active yet.`
-  );
+bot.onText(/^\/status(?:@\w+)?$/i, async msg => {
+  const config = watches[String(msg.chat.id)];
+  const count = config?.all ? "All Now Showing" : (config?.movies || []).length;
+  await bot.sendMessage(msg.chat.id,
+    "🤖 Bot Status: Online\n\n" +
+    "🎬 Monitoring: " + count + "\n" +
+    "📍 Branches: 3\n🎥 Formats: 2\n💺 Target seats: 12\n" +
+    "⏱️ Scan interval: " + Math.round(POLL_INTERVAL_MS / 1000) + " seconds\n" +
+    "🕒 Last scan: " + (lastScanAt || "Not completed yet") + "\n" +
+    (lastScanError ? "⚠️ Last error: " + lastScanError : "✅ API scan status: OK"));
 });
 
-// Render website connectivity test (read-only)
-bot.onText(/^\/testsite$/, async (msg) => {
-  const chatId = msg.chat.id;
-
-  await bot.sendMessage(
-    chatId,
-    "🔎 Render থেকে Star Cineplex website পরীক্ষা করছি..."
-  );
-
-  const targets = [
-    "https://starcineplex.com/",
-    "https://ticket.cineplexbd.com/"
-  ];
-
+bot.onText(/^\/testsite(?:@\w+)?$/i, async msg => {
+  const urls = [ "https://starcineplex.com/", "https://ticket.cineplexbd.com/", MOVIES_URL, SHOWS_URL ];
   const results = [];
-
-  for (const url of targets) {
+  for (const url of urls) {
     try {
-      const response = await fetch(url, {
-        method: "GET",
-        redirect: "follow",
-        headers: {
-          accept: "text/html,application/xhtml+xml"
-        },
-        signal: AbortSignal.timeout(15000)
-      });
-
-      const html = await response.text();
-
-      const challenge =
-        /cloudflare|cf-challenge|checking your browser|verify you are human/i.test(html);
-
-      const title =
-        html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
-          ?.replace(/\s+/g, " ")
-          .trim();
-
-      results.push(
-        `URL: ${url}
-HTTP: ${response.status}
-Final URL: ${response.url}
-Cloudflare challenge: ${challenge ? "YES" : "NO"}
-Page title: ${title || "Not detected"}`
-      );
-
+      const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(15000) });
+      results.push(url + "\nHTTP: " + response.status + "\nFinal URL: " + response.url);
     } catch (error) {
-      results.push(
-        `URL: ${url}
-Connection error: ${error.name}: ${error.message}`
-      );
+      results.push(url + "\nError: " + error.message);
     }
   }
-
-  await bot.sendMessage(
-    chatId,
-    "🧪 Render connectivity test\n\n" +
-    results.join("\n\n") +
-    "\n\nএটি শুধু connection test। Seat monitoring এখনো চালু হয়নি।"
-  );
+  await bot.sendMessage(msg.chat.id, "🧪 Connection test\n\n" + results.join("\n\n"), { disable_web_page_preview: true });
 });
 
-bot.on("polling_error", (error) => {
-  console.error("Telegram polling error:", error.message);
-});
+bot.on("polling_error", error => console.error("Telegram polling error:", error.message));
 
-console.log("Siam Cineplex Alert Bot is running!");
+await loadStorage();
+console.log("Siam Cineplex Alert Bot is running. Poll interval: " + POLL_INTERVAL_MS + "ms");
+scanOnce();
+setInterval(scanOnce, POLL_INTERVAL_MS);
