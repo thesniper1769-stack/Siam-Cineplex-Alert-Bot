@@ -479,8 +479,8 @@ bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
       return bot.sendMessage(msg.chat.id,
         "✅ Now Showing ও Coming Soon — সব movie monitoring-এ যোগ হয়েছে!\n\n" +
         "📍 Branches: " + DEFAULTS.branches.join(", ") +
-        "\n🎥 Formats: 2D, 3D\n💺 Selectable seats: " + DEFAULTS.seats.join(", ") +
-        "\n\nTicket sale শুরু হলে এবং selected seat Available হলে alert পাঠাবো।");
+        "\n🎥 Formats: 2D, 3D\n\n💺 নিচের Button থেকে Seat Select/Deselect করো:",
+        { reply_markup: seatPickerKeyboard(chatId, watches[chatId].seats) });
     }
 
     const number = Number(requested);
