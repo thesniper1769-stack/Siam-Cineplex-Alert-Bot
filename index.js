@@ -296,6 +296,7 @@ async function scanOnce() {
           if (current === "available" && previous !== "available" && (previous !== undefined || baselineDone)) {
             for (const [chatId, chatConfig] of watchedChats) {
               if (!isWatched(chatConfig, movieTitle(movieById.get(show.movieId)))) continue;
+              if (!(Array.isArray(chatConfig.seats) ? chatConfig.seats : DEFAULTS.seats).includes(target)) continue;
               alerts.push({
                 chatId,
                 title,
@@ -412,6 +413,38 @@ bot.onText(/^\/movies(?:@\w+)?$/i, async msg => {
   }
 });
 
+function seatPickerKeyboard(chatId, selectedSeats) {
+  return { inline_keyboard: [
+    ["G10","G11","G12"], ["H10","H11","H12"], ["J10","J11","J12"], ["K10","K11","K12"]
+  ].map(row => row.map(seat => ({
+    text: (selectedSeats.includes(seat) ? "✅ " : "⬜ ") + seat,
+    callback_data: "seat:" + chatId + ":" + seat
+  }))).concat([[{ text: "💾 Done", callback_data: "seatdone:" + chatId }]]) };
+}
+
+bot.on("callback_query", async query => {
+  const parts = String(query.data || "").split(":");
+  const chatId = String(query.message?.chat?.id || "");
+  if (!chatId || parts[1] !== chatId) return bot.answerCallbackQuery(query.id);
+  const config = watches[chatId];
+  if (!config) return bot.answerCallbackQuery(query.id, { text: "আগে /watch দিয়ে movie select করো।", show_alert: true });
+  if (parts[0] === "seatdone") {
+    await saveJson(WATCHES_FILE, watches);
+    await bot.answerCallbackQuery(query.id, { text: "Seat selection saved!" });
+    return bot.editMessageText("✅ Seat selection saved.\n💺 Monitoring seats: " + (config.seats || DEFAULTS.seats).join(", "), {
+      chat_id: chatId, message_id: query.message.message_id
+    });
+  }
+  const seat = parts[2];
+  if (parts[0] !== "seat" || !DEFAULTS.seats.includes(seat)) return bot.answerCallbackQuery(query.id);
+  if (!Array.isArray(config.seats)) config.seats = DEFAULTS.seats.slice();
+  config.seats = config.seats.includes(seat) ? config.seats.filter(x => x !== seat) : [...config.seats, seat];
+  config.seats.sort((a,b) => DEFAULTS.seats.indexOf(a) - DEFAULTS.seats.indexOf(b));
+  await saveJson(WATCHES_FILE, watches);
+  await bot.answerCallbackQuery(query.id, { text: seat + (config.seats.includes(seat) ? " selected" : " unselected") });
+  await bot.editMessageReplyMarkup(seatPickerKeyboard(chatId, config.seats), { chat_id: chatId, message_id: query.message.message_id });
+});
+
 bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
   const chatId = String(msg.chat.id);
   const requested = (match?.[1] || "").trim();
@@ -436,7 +469,8 @@ bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
       return bot.sendMessage(msg.chat.id, message);
     }
 
-    if (!watches[chatId]) watches[chatId] = { all: false, movies: [] };
+    if (!watches[chatId]) watches[chatId] = { all: false, movies: [], seats: DEFAULTS.seats.slice() };
+    if (!Array.isArray(watches[chatId].seats)) watches[chatId].seats = DEFAULTS.seats.slice();
 
     if (normalize(requested) === "all") {
       watches[chatId].all = true;
@@ -470,7 +504,8 @@ bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
       "✅ Monitoring-এ যোগ হয়েছে!\n\n🎬 Movie: " + title +
       (found.isNowShowing === true ? "\n📺 Status: Now Showing" : "\n⏳ Status: Coming Soon") +
       "\n📍 Branches: " + DEFAULTS.branches.join(", ") +
-      "\n🎥 Formats: 2D, 3D\n💺 Selectable seats: " + DEFAULTS.seats.join(", "));
+      "\n🎥 Formats: 2D, 3D\n\n💺 নিচের Button থেকে Seat Select/Deselect করো:",
+      { reply_markup: seatPickerKeyboard(chatId, watches[chatId].seats) });
   } catch (error) {
     await bot.sendMessage(msg.chat.id, "❌ Watch setup error: " + error.message);
   }
