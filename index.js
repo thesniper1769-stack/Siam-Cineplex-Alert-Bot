@@ -23,7 +23,6 @@ const POLL_INTERVAL_MS = Math.max(2000, Number(process.env.POLL_INTERVAL_MS || 2
 // After a failed scan (API error, rate limit, block) wait longer so the server is not hammered.
 const ERROR_BACKOFF_MS = 30000;
 // The bot focuses on one movie (default: Avengers: Doomsday), even before it is marked Now Showing.
-const FOCUS_MOVIE = (process.env.FOCUS_MOVIE || "doomsday").trim();
 // Set after the first full scan, so existing seats are baselined silently after a restart,
 // while newly listed shows / newly opened sales alert immediately.
 let baselineDone = false;
@@ -33,7 +32,7 @@ const STATE_FILE = path.join(DATA_DIR, "seat-state.json");
 const HISTORY_FILE = path.join(DATA_DIR, "alert-history.json");
 
 const DEFAULTS = {
-  branches: ["Bashundhara", "Shimanto", "Centrepoint"],
+  branches: ["Bashundhara City", "Shimanto Shambhar", "Centrepoint Uttara"],
   formats: ["2D", "3D"],
   seats: [
     "G10", "G11", "G12",
