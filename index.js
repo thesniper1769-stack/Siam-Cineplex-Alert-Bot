@@ -4,6 +4,24 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 
+import registerStart from "./commands/start.js";
+import registerHelp from "./commands/help.js";
+import registerMovies from "./commands/movies.js";
+import registerWatch from "./commands/watch.js";
+import registerList from "./commands/list.js";
+import registerStop from "./commands/stop.js";
+import registerHistory from "./commands/history.js";
+import registerDashboard from "./commands/dashboard.js";
+import registerSettings from "./commands/settings.js";
+import registerAlerts from "./commands/alerts.js";
+import registerBranch from "./commands/branch.js";
+import registerFormat from "./commands/format.js";
+import registerPrice from "./commands/price.js";
+import registerUptime from "./commands/uptime.js";
+import registerStatus from "./commands/status.js";
+import registerTestsite from "./commands/testsite.js";
+import registerSeatPicker from "./commands/seat-picker.js";
+
 dotenv.config();
 
 const token = process.env.BOT_TOKEN;
@@ -428,56 +446,11 @@ async function scanOnce() {
   }
 }
 
-bot.onText(/^\/start(?:@\w+)?$/i, async msg => {
-  await bot.sendMessage(msg.chat.id,
-    "🎬 Welcome to Siam Cineplex Alert Bot!\n\n" +
-    "Star Cineplex seat availability alert system.\n\n" +
-    "/movies - Live Now Showing movie list\n" +
-    "/watch - Monitor all Now Showing movies\n" +
-    "/watch Movie Name - Monitor one movie\n" +
-    "/list - Monitoring list\n" +
-    "/stop - Stop all monitoring\n" +
-    "/stop Movie Name - Stop one movie\n" +
-    "/status - Bot status\n" +
-    "/dashboard - Monitoring dashboard\n" +
-    "/settings - Custom alert settings\n" +
-    "/price - Cheapest upcoming tickets\n" +
-    "/testsite - Website connection test\n" +
-    "/help - Help\n\n" +
-    "Alert পাওয়া যাবে যখন monitored show-এর target seat unavailable থেকে Available হবে।");
-});
+;
 
-bot.onText(/^\/help(?:@\w+)?$/i, async msg => {
-  await bot.sendMessage(msg.chat.id,
-    "📌 Commands\n\n" +
-    "/movies - Now Showing movie list\n" +
-    "/watch - সব Now Showing movie monitor\n" +
-    "/watch Movie Name - নির্দিষ্ট movie monitor\n" +
-    "/list - Monitoring list\n" +
-    "/stop - সব monitoring বন্ধ\n" +
-    "/stop Movie Name - একটি movie বন্ধ\n" +
-    "/status - Bot status\n" +
-    "/dashboard - Dashboard\n" +
-    "/settings - Alert settings\n" +
-    "/price - Cheapest upcoming tickets\n" +
-    "/testsite - Website connection test\n\n" +
-    "⚙️ Default: Bashundhara City, Shimanto Shambhar, Centrepoint Uttara; 2D/3D; seats " +
-    DEFAULTS.seats.join(", ") + "; lowest price first.");
-});
+;
 
-bot.onText(/^\/movies(?:@\w+)?$/i, async msg => {
-  try {
-    const movies = (await getMovies()).filter(movie => movie.isNowShowing === true);
-    if (!movies.length) return bot.sendMessage(msg.chat.id, "এখন কোনো Now Showing movie পাওয়া যায়নি।");
-    const lines = movies.map((movie, index) => {
-      const formats = Array.isArray(movie.formats) ? movie.formats.join(", ") : "N/A";
-      return (index + 1) + ". " + movieTitle(movie) + "\n   🎥 " + formats;
-    });
-    await bot.sendMessage(msg.chat.id, "🎬 Now Showing Movies (" + movies.length + ")\n\n" + lines.join("\n\n"));
-  } catch (error) {
-    await bot.sendMessage(msg.chat.id, "❌ Movie API error: " + error.message);
-  }
-});
+;
 
 function seatPickerKeyboard(chatId, selectedSeats) {
   return { inline_keyboard: [
@@ -488,8 +461,7 @@ function seatPickerKeyboard(chatId, selectedSeats) {
   }))).concat([[{ text: "💾 Done", callback_data: "seatdone:" + chatId }]]) };
 }
 
-bot.on("callback_query", async query => {
-  const parts = String(query.data || "").split(":");
+.split(":");
   const chatId = String(query.message?.chat?.id || "");
   if (!chatId || parts[1] !== chatId) return bot.answerCallbackQuery(query.id);
   const config = watches[chatId];
@@ -511,333 +483,52 @@ bot.on("callback_query", async query => {
   await bot.editMessageReplyMarkup(seatPickerKeyboard(chatId, config.seats), { chat_id: chatId, message_id: query.message.message_id });
 });
 
-bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
-  const chatId = String(msg.chat.id);
-  const requested = (match?.[1] || "").trim();
+;
 
-  try {
-    const movies = await getMovies();
-    const nowShowing = movies.filter(movie => movie.isNowShowing === true);
-    const comingSoon = movies.filter(movie => movie.isNowShowing !== true);
-    if (!movies.length) {
-      return bot.sendMessage(msg.chat.id, "এখন Movie API থেকে কোনো movie পাওয়া যাচ্ছে না।");
-    }
+;
 
-    if (!requested) {
-      const list = (items, offset) => items.length
-        ? items.map((movie, i) => (offset + i + 1) + ". " + movieTitle(movie)).join("\n")
-        : "এখন কোনো movie পাওয়া যায়নি।";
-      const message =
-        "🎬 AVAILABLE MOVIES — NOW SHOWING\n" + list(nowShowing, 0) +
-        "\n\n⏳ COMING SOON\n" + list(comingSoon, nowShowing.length) +
-        "\n\n📌 Monitor করতে লিখো:\n/watch (movie name) অথবা /watch (number)\n" +
-        "/watch all — সব listed movie monitor";
-      return bot.sendMessage(msg.chat.id, message);
-    }
+;
 
-    if (!watches[chatId]) watches[chatId] = { all: false, movies: [], seats: DEFAULTS.seats.slice() };
-    if (!Array.isArray(watches[chatId].seats)) watches[chatId].seats = DEFAULTS.seats.slice();
+;
 
-    if (normalize(requested) === "all") {
-      watches[chatId].all = true;
-      watches[chatId].movies = [];
-      await saveJson(WATCHES_FILE, watches);
-      return bot.sendMessage(msg.chat.id,
-        "✅ Now Showing ও Coming Soon — সব movie monitoring-এ যোগ হয়েছে!\n\n" +
-        "📍 Branches: " + DEFAULTS.branches.join(", ") +
-        "\n🎥 Formats: 2D, 3D\n\n💺 নিচের Button থেকে Seat Select/Deselect করো:",
-        { reply_markup: seatPickerKeyboard(chatId, watches[chatId].seats) });
-    }
+;
 
-    const number = Number(requested);
-    const combined = [...nowShowing, ...comingSoon];
-    const found = Number.isInteger(number) && number >= 1 && number <= combined.length
-      ? combined[number - 1]
-      : combined.find(movie => normalize(movieTitle(movie)) === normalize(requested)) ||
-        combined.find(movie => normalize(movieTitle(movie)).includes(normalize(requested)));
-    if (!found) {
-      return bot.sendMessage(msg.chat.id,
-        "❌ Movie/number পাওয়া যায়নি। /watch পাঠিয়ে list দেখো।");
-    }
+;
 
-    const title = movieTitle(found);
-    watches[chatId].all = false;
-    if (!watches[chatId].movies.some(item => normalize(item) === normalize(title))) {
-      watches[chatId].movies.push(title);
-    }
-    await saveJson(WATCHES_FILE, watches);
-    await bot.sendMessage(msg.chat.id,
-      "✅ Monitoring-এ যোগ হয়েছে!\n\n🎬 Movie: " + title +
-      (found.isNowShowing === true ? "\n📺 Status: Now Showing" : "\n⏳ Status: Coming Soon") +
-      "\n📍 Branches: " + DEFAULTS.branches.join(", ") +
-      "\n🎥 Formats: 2D, 3D\n\n💺 নিচের Button থেকে Seat Select/Deselect করো:",
-      { reply_markup: seatPickerKeyboard(chatId, watches[chatId].seats) });
-  } catch (error) {
-    await bot.sendMessage(msg.chat.id, "❌ Watch setup error: " + error.message);
-  }
-});
+;
 
-bot.onText(/^\/list(?:@\w+)?$/i, async msg => {
-  const config = watches[String(msg.chat.id)];
-  if (!config || (!config.all && !(config.movies || []).length)) {
-    return bot.sendMessage(msg.chat.id, "তোমার monitoring list এখন খালি। /watch পাঠিয়ে শুরু করো।");
-  }
-  if (config.all) {
-    return bot.sendMessage(msg.chat.id, "🎬 Monitoring: সব listed movies\n📍 " + (config.branches || DEFAULTS.branches).join(", ") +
-      "\n🎥 " + (config.formats || DEFAULTS.formats).join(", ") + "\n💺 " + (config.seats || DEFAULTS.seats).join(", "));
-  }
-  await bot.sendMessage(msg.chat.id, "🎬 Your Monitoring List:\n\n" +
-    config.movies.map((movie, index) => (index + 1) + ". " + movie).join("\n"));
-});
+;
 
-bot.onText(/^\/stop(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
-  const chatId = String(msg.chat.id);
-  const requested = (match?.[1] || "").trim();
-  const config = watches[chatId];
-  if (!config || (!config.all && !(config.movies || []).length)) {
-    return bot.sendMessage(msg.chat.id, "কোনো movie monitoring list-এ নেই।");
-  }
+;
 
-  if (!requested || normalize(requested) === "all") {
-    delete watches[chatId];
-    await saveJson(WATCHES_FILE, watches);
-    return bot.sendMessage(msg.chat.id, "🛑 সব movie monitoring বন্ধ করা হয়েছে।");
-  }
+;
 
-  if (config.all) {
-    config.all = false;
-    config.movies = [];
-  }
-  const index = (config.movies || []).findIndex(item => normalize(item) === normalize(requested));
-  if (index < 0) return bot.sendMessage(msg.chat.id, "এই movie তোমার monitoring list-এ পাওয়া যায়নি।");
-  const removed = config.movies.splice(index, 1)[0];
-  if (!config.movies.length && !config.all) delete watches[chatId];
-  await saveJson(WATCHES_FILE, watches);
-  await bot.sendMessage(msg.chat.id, "🛑 Stopped: " + removed);
-});
+;
 
-bot.onText(/^\/history(?:@\w+)?(?:\s+(\d+))?$/i, async (msg, match) => {
-  const limit = Math.min(20, Math.max(1, Number(match?.[1] || 10)));
-  const entries = alertHistory.filter(item => String(item.chatId) === String(msg.chat.id)).slice(0, limit);
-  if (!entries.length) {
-    return bot.sendMessage(msg.chat.id, "📜 এখনো কোনো Alert History নেই।");
-  }
-  const lines = entries.map((item, index) => {
-    const date = new Date(item.timestamp).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" });
-    return (index + 1) + ". " + item.type + "\n🎬 " + item.movie +
-      "\n📍 " + item.branch + " | " + item.date + " " + item.time +
-      "\n🎥 " + item.format +
-      (item.seats?.length ? "\n💺 " + item.seats.join(", ") : "") +
-      "\n💰 " + formatPrice(item.price) + "\n🕒 " + date;
-  });
-  await bot.sendMessage(msg.chat.id, "📜 RECENT ALERT HISTORY (latest " + entries.length + ")\n\n" +
-    lines.join("\n\n"), { disable_web_page_preview: true });
-});
+;
 
-bot.onText(/^\/dashboard(?:@\w+)?$/i, async msg => {
-  const config = watches[String(msg.chat.id)];
-  const selected = config?.all ? "All listed movies" : (config?.movies || []).join(", ") || "None";
-  const history = alertHistory.filter(item => String(item.chatId) === String(msg.chat.id));
-  const latest = history[0]?.timestamp ? new Date(history[0].timestamp).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" }) : "No alerts yet";
-  await bot.sendMessage(msg.chat.id,
-    "📊 SIAM CINEPLEX DASHBOARD\n\n" +
-    "🟢 Service: Online\n" +
-    "🎬 Movies: " + selected + "\n" +
-    "📍 Branches: " + (config?.branches || DEFAULTS.branches).join(", ") + "\n" +
-    "🎥 Formats: " + (config?.formats || DEFAULTS.formats).join(", ") + "\n" +
-    "💺 Seats: " + (config?.seats || DEFAULTS.seats).join(", ") + "\n" +
-    "🔔 Alerts: Seat " + (chatAlertEnabled(config, "seat") ? "ON" : "OFF") +
-    " | Sale " + (chatAlertEnabled(config, "sale") ? "ON" : "OFF") +
-    " | Showtime " + (chatAlertEnabled(config, "show") ? "ON" : "OFF") + "\n" +
-    "📨 Stored alerts: " + history.length + "\n🕒 Latest alert: " + latest +
-    "\n⏱️ Scan gap: " + (POLL_INTERVAL_MS / 1000) + "s" +
-    "\n🩺 Last scan: " + (lastScanAt || "Pending") +
-    (lastScanError ? "\n⚠️ API: " + lastScanError : "\n✅ API: Healthy"));
-});
+;
 
-bot.onText(/^\/settings(?:@\w+)?$/i, async msg => {
-  const id = String(msg.chat.id);
-  if (!watches[id]) watches[id] = { all: false, movies: [], seats: DEFAULTS.seats.slice() };
-  const cfg = watches[id];
-  await bot.sendMessage(msg.chat.id,
-    "⚙️ ALERT SETTINGS\n\n" +
-    "Branches: " + (cfg.branches || DEFAULTS.branches).join(", ") + "\n" +
-    "Formats: " + (cfg.formats || DEFAULTS.formats).join(", ") + "\n" +
-    "Seat alerts: " + (chatAlertEnabled(cfg, "seat") ? "ON" : "OFF") + "\n" +
-    "Sale alerts: " + (chatAlertEnabled(cfg, "sale") ? "ON" : "OFF") + "\n" +
-    "New showtime alerts: " + (chatAlertEnabled(cfg, "show") ? "ON" : "OFF") + "\n\n" +
-    "Commands:\n/alerts seat on|off\n/alerts sale on|off\n/alerts show on|off\n" +
-    "/branch all OR /branch Bashundhara,Shimanto,Centrepoint\n" +
-    "/format all OR /format 2D,3D\n" +
-    "/price — cheapest upcoming shows");
-});
 
-bot.onText(/^\/alerts(?:@\w+)?\s+(seat|sale|show)\s+(on|off)$/i, async (msg, match) => {
-  const id = String(msg.chat.id);
-  if (!watches[id]) watches[id] = { all: false, movies: [], seats: DEFAULTS.seats.slice() };
-  if (!watches[id].alerts) watches[id].alerts = {};
-  watches[id].alerts[match[1].toLowerCase()] = match[2].toLowerCase() === "on";
-  await saveJson(WATCHES_FILE, watches);
-  await bot.sendMessage(msg.chat.id, "✅ " + match[1] + " alerts " + match[2].toUpperCase() + ".");
-});
-
-bot.onText(/^\/branch(?:@\w+)?\s+(.+)$/i, async (msg, match) => {
-  const id = String(msg.chat.id);
-  if (!watches[id]) watches[id] = { all: false, movies: [], seats: DEFAULTS.seats.slice() };
-  const raw = match[1].trim();
-  const aliases = { bashundhara: "Bashundhara City", shimanto: "Shimanto Shambhar", centrepoint: "Centrepoint Uttara" };
-  const selected = raw.toLowerCase() === "all" ? DEFAULTS.branches.slice() : raw.split(",").map(x => aliases[x.trim().toLowerCase()]).filter(Boolean);
-  if (!selected.length) return bot.sendMessage(msg.chat.id, "❌ Use: /branch all OR /branch Bashundhara,Shimanto,Centrepoint");
-  watches[id].branches = selected;
-  await saveJson(WATCHES_FILE, watches);
-  await bot.sendMessage(msg.chat.id, "✅ Branch filter: " + selected.join(", "));
-});
-
-bot.onText(/^\/format(?:@\w+)?\s+(.+)$/i, async (msg, match) => {
-  const id = String(msg.chat.id);
-  if (!watches[id]) watches[id] = { all: false, movies: [], seats: DEFAULTS.seats.slice() };
-  const selected = match[1].trim().toUpperCase() === "ALL" ? DEFAULTS.formats.slice() : match[1].split(",").map(x => x.trim().toUpperCase()).filter(x => DEFAULTS.formats.includes(x));
-  if (!selected.length) return bot.sendMessage(msg.chat.id, "❌ Use: /format all OR /format 2D,3D");
-  watches[id].formats = [...new Set(selected)];
-  await saveJson(WATCHES_FILE, watches);
-  await bot.sendMessage(msg.chat.id, "✅ Format filter: " + watches[id].formats.join(", "));
-});
-
-bot.onText(/^\/price(?:@\w+)?$/i, async msg => {
-  try {
-    const [movies, shows] = await Promise.all([getMovies(true), getShows()]);
-    const byId = new Map(movies.map(movie => [movie.id, movie]));
-    const config = watches[String(msg.chat.id)];
-    const results = [];
-    for (const show of shows.filter(s => s?.id && byId.has(s.movieId) && VENUES[String(s.venueId)] && showIsInFuture(s) && String(s.status || "").toLowerCase() === "selling" && DEFAULTS.formats.includes(showFormat(s)))) {
-      if (config && !chatAllowsShow(config, show)) continue;
-      try {
-        const details = await getShowDetails(show.id);
-        const price = priceFromDetails(details);
-        if (price !== null) results.push({ movie: movieTitle(byId.get(show.movieId)), branch: VENUES[String(show.venueId)], date: show.date, time: show.time, format: showFormat(show), price });
-      } catch (error) { console.error("Price lookup failed:", error.message); }
-    }
-    results.sort((a,b) => a.price - b.price);
-    if (!results.length) return bot.sendMessage(msg.chat.id, "এই মুহূর্তে upcoming selling show-এর ticket price পাওয়া যায়নি।");
-    const lines = results.slice(0, 10).map((x,i) => (i+1) + ". " + x.movie + "\n📍 " + x.branch + "\n📅 " + x.date + " " + x.time + " | " + x.format + "\n💰 ৳" + x.price.toLocaleString("en-BD"));
-    await bot.sendMessage(msg.chat.id, "💸 CHEAPEST UPCOMING TICKETS\n\n" + lines.join("\n\n") + "\n\nBooking: https://ticket.cineplexbd.com/", { disable_web_page_preview: true });
-  } catch (error) {
-    await bot.sendMessage(msg.chat.id, "❌ Price finder error: " + error.message);
-  }
-});
-
-bot.onText(/^\/uptime(?:@\w+)?$/i, async msg => {
-  const totalSeconds = Math.floor((Date.now() - BOT_STARTED_AT) / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const parts = [];
-  if (days) parts.push(days + " day" + (days === 1 ? "" : "s"));
-  if (hours) parts.push(hours + " hour" + (hours === 1 ? "" : "s"));
-  if (minutes) parts.push(minutes + " minute" + (minutes === 1 ? "" : "s"));
-  parts.push(seconds + " second" + (seconds === 1 ? "" : "s"));
-  await bot.sendMessage(msg.chat.id,
-    "⏳ Bot Uptime: " + parts.join(", ") +
-    "\n🟢 Bot started: " + new Date(BOT_STARTED_AT).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" }) +
-    " (Bangladesh time)");
-});
-
-bot.onText(/^\/status(?:@\w+)?$/i, async msg => {
-  const config = watches[String(msg.chat.id)];
-  const count = config?.all ? "All listed movies" : (config?.movies || []).length;
-  const selectedMovies = config?.all ? "All listed movies" :
-    ((config?.movies || []).length ? config.movies.join(", ") : "None");
-  await bot.sendMessage(msg.chat.id,
-    "🤖 Bot Status: Online\n\n" +
-    "🎬 Monitoring: " + count + "\n" +
-    "🎞️ Selected movies: " + selectedMovies + "\n" +
-    "📍 Branch filter: " + (config?.branches || DEFAULTS.branches).join(", ") + "\n" +
-    "🎥 Format filter: " + (config?.formats || DEFAULTS.formats).join(", ") + "\n" +
-    "🔔 Seat/Sale/Show alerts: " + ["seat","sale","show"].map(k => k + "=" + (chatAlertEnabled(config, k) ? "ON" : "OFF")).join(" | ") + "\n" +
-    "📍 Branches: 3\n🎥 Formats: 2\n💺 Target seats: 12\n" +
-    "⏱️ Scan gap: " + (POLL_INTERVAL_MS / 1000) + " seconds (after each scan)\n" +
-    "🕒 Last scan: " + (lastScanAt || "Not completed yet") + "\n" +
-    (lastScanError ? "⚠️ Last error: " + lastScanError : "✅ API scan status: OK"));
-});
-
-bot.onText(/^\/testsite(?:@\w+)?$/i, async msg => {
-  const urls = [ "https://starcineplex.com/", "https://ticket.cineplexbd.com/", MOVIES_URL, SHOWS_URL ];
-  const results = [];
-  for (const url of urls) {
-    try {
-      const response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(15000) });
-      results.push(url + "\nHTTP: " + response.status + "\nFinal URL: " + response.url);
-    } catch (error) {
-      results.push(url + "\nError: " + error.message);
-    }
-  }
-
-  // Check one real future show against the live seat availability endpoint.
-  try {
-    const [movies, shows] = await Promise.all([getMovies(true), getShows()]);
-    const nowShowingIds = new Set(movies.filter(movie => movie.isNowShowing === true).map(movie => movie.id));
-    const candidates = shows.filter(show =>
-      show && show.id &&
-      VENUES[String(show.venueId || "")] &&
-      nowShowingIds.has(show.movieId) &&
-      showIsInFuture(show) &&
-      DEFAULTS.formats.includes(showFormat(show)) &&
-      String(show.status || "").toLowerCase() === "selling"
-    ).sort((a, b) =>
-      (String(a.date || "") + " " + String(a.time || "")).localeCompare(String(b.date || "") + " " + String(b.time || ""))
-    );
-
-    let tested = false;
-    const failures = [];
-    for (const show of candidates.slice(0, 3)) {
-      const url = API + "/inventory/api/shows/" + encodeURIComponent(show.id) + "/availability";
-      try {
-        const response = await fetch(url, {
-          method: "GET",
-          headers: { accept: "application/json" },
-          signal: AbortSignal.timeout(15000)
-        });
-        if (!response.ok) {
-          failures.push("HTTP " + response.status);
-          continue;
-        }
-        const availability = await response.json();
-        const seats = Array.isArray(availability.seats) ? availability.seats : [];
-        const seatMap = new Map(seats.map(seat => [seatLabel(seat), seat]));
-        const targetStatus = DEFAULTS.seats.map(label => {
-          const seat = seatMap.get(label);
-          return label + ": " + (seat ? String(seat.status || "unknown") : "Not in this hall");
-        });
-        results.push(
-          "LIVE SEAT AVAILABILITY TEST\nHTTP: " + response.status +
-          "\nBranch: " + VENUES[String(show.venueId)] +
-          "\nDate/time: " + show.date + " " + show.time +
-          "\nFormat: " + showFormat(show) +
-          "\nTotal seats returned: " + seats.length +
-          "\nAvailable seats: " + (availability.availableSeats ?? "N/A") +
-          "\nOnline sales open: " + (availability.onlineSalesOpen ?? "not supplied") +
-          "\nSales window open: " + (availability.salesWindowOpen ?? "not supplied") +
-          "\nTarget seats:\n" + targetStatus.join("\n")
-        );
-        tested = true;
-        break;
-      } catch (error) {
-        failures.push(error.message);
-      }
-    }
-    if (!tested) {
-      results.push("LIVE SEAT AVAILABILITY TEST\n" +
-        (candidates.length
-          ? "No successful availability response from up to 3 future shows. " + failures.join("; ")
-          : "No future Now Showing show matched the monitored branches, formats and Selling status."));
-    }
-  } catch (error) {
-    results.push("LIVE SEAT AVAILABILITY TEST\nError: " + error.message);
-  }
-
-  await bot.sendMessage(msg.chat.id, "🧪 Connection test\n\n" + results.join("\n\n"), { disable_web_page_preview: true });
-});
+// Central command context: command modules are isolated under /commands.
+const commandContext = { bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, alertHistory, movieCache, movieCacheAt, showDetailCache, scanRunning, lastScanAt, lastScanError, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard };
+registerStart(commandContext);
+registerHelp(commandContext);
+registerMovies(commandContext);
+registerWatch(commandContext);
+registerList(commandContext);
+registerStop(commandContext);
+registerHistory(commandContext);
+registerDashboard(commandContext);
+registerSettings(commandContext);
+registerAlerts(commandContext);
+registerBranch(commandContext);
+registerFormat(commandContext);
+registerPrice(commandContext);
+registerUptime(commandContext);
+registerStatus(commandContext);
+registerTestsite(commandContext);
+registerSeatPicker(commandContext);
 
 bot.on("polling_error", error => console.error("Telegram polling error:", error.message));
 
