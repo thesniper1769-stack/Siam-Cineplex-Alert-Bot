@@ -471,6 +471,22 @@ bot.on("polling_error", error => console.error("Telegram polling error:", error.
 // and the old instance keeps polling alongside it (Telegram 409 Conflict).
 const PORT = Number(process.env.PORT || 10000);
 const healthServer = http.createServer((req, res) => {
+  if (req.url === "/health") {
+    const lastScanMs = lastScanAt ? Date.parse(lastScanAt) : 0;
+    const staleAfterMs = Math.max(90000, POLL_INTERVAL_MS * 10);
+    const stale = !lastScanMs || Date.now() - lastScanMs > staleAfterMs;
+    const healthy = !lastScanError && !stale && !shuttingDown;
+    const body = {
+      status: healthy ? "ok" : "unhealthy",
+      lastScanAt,
+      lastScanError,
+      pollIntervalMs: POLL_INTERVAL_MS,
+      uptimeSeconds: Math.floor(process.uptime())
+    };
+    res.writeHead(healthy ? 200 : 503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+    return;
+  }
   res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
   res.end("Siam Cineplex Alert Bot is running. Last scan: " + (lastScanAt || "not completed yet") + "\n");
 });
