@@ -429,6 +429,20 @@ async function scanOnce() {
   }
 }
 
+// Build the inline keyboard used by /watch and the seat-picker callback module.
+function seatPickerKeyboard(chatId, selectedSeats = DEFAULTS.seats) {
+  const selected = new Set(Array.isArray(selectedSeats) ? selectedSeats : DEFAULTS.seats);
+  const rows = [];
+  for (let i = 0; i < DEFAULTS.seats.length; i += 3) {
+    rows.push(DEFAULTS.seats.slice(i, i + 3).map(seat => ({
+      text: (selected.has(seat) ? "✅ " : "▫️ ") + seat,
+      callback_data: "seat:" + String(chatId) + ":" + seat
+    })));
+  }
+  rows.push([{ text: "💾 Done / Save", callback_data: "seatdone:" + String(chatId) }]);
+  return { inline_keyboard: rows };
+}
+
 // Modular Telegram commands: each feature is isolated in /commands.
 const commandContext = {
   bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, movieCache, movieCacheAt, showDetailCache, scanRunning, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard,
