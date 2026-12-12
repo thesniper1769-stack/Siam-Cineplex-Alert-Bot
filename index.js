@@ -253,9 +253,9 @@ async function scanOnce() {
         const saleStateKey = "__sale__:" + String(show.id);
         const previousSaleState = seatState[saleStateKey];
 
-        // Alert once when online ticket sales are first detected as open (including first discovery).
-        // Persist the state so restarts do not generate duplicate sale-start alerts.
-        if (saleOpen && previousSaleState !== "open") {
+        // Repeat the sale-start alert on every scan while online sales remain open.
+        // With the 2-second polling interval, this repeats approximately every 2 seconds. 
+        if (saleOpen) {
           for (const [chatId] of watchedChats) {
             alerts.push({
               chatId,
