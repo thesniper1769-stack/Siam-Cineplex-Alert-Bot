@@ -22,6 +22,8 @@ const SHOWS_URL = API + "/inventory/api/shows";
 const POLL_INTERVAL_MS = Math.max(2000, Number(process.env.POLL_INTERVAL_MS || 2000));
 // After a failed scan (API error, rate limit, block) wait longer so the server is not hammered.
 const ERROR_BACKOFF_MS = 30000;
+// The bot focuses on one movie (default: Avengers: Doomsday), even before it is marked Now Showing.
+const FOCUS_MOVIE = (process.env.FOCUS_MOVIE || "doomsday").trim();
 // Set after the first full scan, so existing seats are baselined silently after a restart,
 // while newly listed shows / newly opened sales alert immediately.
 let baselineDone = false;
@@ -31,7 +33,7 @@ const STATE_FILE = path.join(DATA_DIR, "seat-state.json");
 const HISTORY_FILE = path.join(DATA_DIR, "alert-history.json");
 
 const DEFAULTS = {
-  branches: ["Bashundhara City", "Shimanto Shambhar", "Centrepoint Uttara"],
+  branches: ["Bashundhara", "Shimanto", "Centrepoint"],
   formats: ["2D", "3D"],
   seats: [
     "G10", "G11", "G12",
@@ -127,21 +129,12 @@ async function saveJson(file, value) {
 }
 
 async function loadStorage() {
-  const storedWatches = await loadJson(WATCHES_FILE, {});
-  const storedSeatState = await loadJson(STATE_FILE, {});
-  const storedHistory = await loadJson(HISTORY_FILE, []);
-
-  for (const key of Object.keys(watches)) delete watches[key];
-  if (storedWatches && typeof storedWatches === "object" && !Array.isArray(storedWatches)) {
-    Object.assign(watches, storedWatches);
-  }
-
-  for (const key of Object.keys(seatState)) delete seatState[key];
-  if (storedSeatState && typeof storedSeatState === "object" && !Array.isArray(storedSeatState)) {
-    Object.assign(seatState, storedSeatState);
-  }
-
-  alertHistory.splice(0, alertHistory.length, ...(Array.isArray(storedHistory) ? storedHistory : []));
+  watches = await loadJson(WATCHES_FILE, {});
+  seatState = await loadJson(STATE_FILE, {});
+  alertHistory = await loadJson(HISTORY_FILE, []);
+  if (!Array.isArray(alertHistory)) alertHistory = [];
+  if (!watches || typeof watches !== "object" || Array.isArray(watches)) watches = {};
+  if (!seatState || typeof seatState !== "object" || Array.isArray(seatState)) seatState = {};
 }
 
 async function getMovies(force = false) {
@@ -437,94 +430,27 @@ async function scanOnce() {
   }
 }
 
-;
-
-;
-
-;
-
-function seatPickerKeyboard(chatId, selectedSeats) {
-  return { inline_keyboard: [
-    ["G10","G11","G12"], ["H10","H11","H12"], ["J10","J11","J12"], ["K10","K11","K12"]
-  ].map(row => row.map(seat => ({
-    text: (selectedSeats.includes(seat) ? "✅ " : "⬜ ") + seat,
-    callback_data: "seat:" + chatId + ":" + seat
-  }))).concat([[{ text: "💾 Done", callback_data: "seatdone:" + chatId }]]) };
-}
-
-.split(":");
-  const chatId = String(query.message?.chat?.id || "");
-  if (!chatId || parts[1] !== chatId) return bot.answerCallbackQuery(query.id);
-  const config = watches[chatId];
-  if (!config) return bot.answerCallbackQuery(query.id, { text: "আগে /watch দিয়ে movie select করো।", show_alert: true });
-  if (parts[0] === "seatdone") {
-    await saveJson(WATCHES_FILE, watches);
-    await bot.answerCallbackQuery(query.id, { text: "Seat selection saved!" });
-    return bot.editMessageText("✅ Seat selection saved.\n💺 Monitoring seats: " + (config.seats || DEFAULTS.seats).join(", "), {
-      chat_id: chatId, message_id: query.message.message_id
-    });
-  }
-  const seat = parts[2];
-  if (parts[0] !== "seat" || !DEFAULTS.seats.includes(seat)) return bot.answerCallbackQuery(query.id);
-  if (!Array.isArray(config.seats)) config.seats = DEFAULTS.seats.slice();
-  config.seats = config.seats.includes(seat) ? config.seats.filter(x => x !== seat) : [...config.seats, seat];
-  config.seats.sort((a,b) => DEFAULTS.seats.indexOf(a) - DEFAULTS.seats.indexOf(b));
-  await saveJson(WATCHES_FILE, watches);
-  await bot.answerCallbackQuery(query.id, { text: seat + (config.seats.includes(seat) ? " selected" : " unselected") });
-  await bot.editMessageReplyMarkup(seatPickerKeyboard(chatId, config.seats), { chat_id: chatId, message_id: query.message.message_id });
-});
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-;
-
-
-// Central command context: command modules are isolated under /commands.
-const commandContext = { bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, movieCache, movieCacheAt, showDetailCache, scanRunning, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard,
+// Modular Telegram commands: each feature is isolated in /commands.
+const commandContext = {
+  bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, movieCache, movieCacheAt, showDetailCache, scanRunning, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard,
   get alertHistory() { return alertHistory; },
   get lastScanAt() { return lastScanAt; },
   get lastScanError() { return lastScanError; }
 };
-
 async function loadCommandModule(name) {
   try {
-    const module = await import("./commands/" + name + ".js");
-    if (typeof module.default === "function") module.default(commandContext);
+    const loaded = await import("./commands/" + name + ".js");
+    loaded.default(commandContext);
     console.log("Loaded command module: " + name);
   } catch (error) {
     if (error.code === "ERR_MODULE_NOT_FOUND") {
-      console.log("Command module disabled or missing: " + name);
+      console.log("Command module disabled/missing: " + name);
       return;
     }
     throw error;
   }
 }
-
-for (const commandName of ["start","help","movies","watch","list","stop","history","dashboard","settings","alerts","branch","format","price","uptime","status","testsite","seat-picker"]) {
-  await loadCommandModule(commandName);
-}
+for (const name of ["start","help","movies","watch","list","stop","history","dashboard","settings","alerts","branch","format","price","uptime","status","testsite","seat-picker"]) await loadCommandModule(name);
 
 bot.on("polling_error", error => console.error("Telegram polling error:", error.message));
 
