@@ -217,11 +217,8 @@ async function scanOnce() {
   scanRunning = true;
   try {
     const [movies, shows] = await Promise.all([getMovies(), getShows()]);
-    const focusMovies = movies.filter(movie =>
-      normalize(movieTitle(movie)).includes(normalize(FOCUS_MOVIE))
-    );
-    const movieById = new Map(focusMovies.map(movie => [movie.id, movie]));
-    // Every chat that ran /watch (and has not stopped) receives the focus-movie alerts.
+    const movieById = new Map(movies.map(movie => [movie.id, movie]));
+    // Each chat receives alerts only for movies selected with /watch.
     const watchedChats = Object.entries(watches).filter(([, config]) => config);
 
     if (!watchedChats.length) {
@@ -256,7 +253,8 @@ async function scanOnce() {
         // Repeat the sale-start alert on every scan while online sales remain open.
         // With the 2-second polling interval, this repeats approximately every 2 seconds. 
         if (saleOpen) {
-          for (const [chatId] of watchedChats) {
+          for (const [chatId, chatConfig] of watchedChats) {
+              if (!isWatched(chatConfig, movieTitle(movieById.get(show.movieId)))) continue;
             alerts.push({
               chatId,
               title: movieTitle(movieById.get(show.movieId)),
@@ -295,7 +293,8 @@ async function scanOnce() {
           // Alert on Unavailable -> Available. A seat first seen as Available (new show or sales just
           // opened) also alerts, except during the first scan after startup, which is a silent baseline.
           if (current === "available" && previous !== "available" && (previous !== undefined || baselineDone)) {
-            for (const [chatId] of watchedChats) {
+            for (const [chatId, chatConfig] of watchedChats) {
+              if (!isWatched(chatConfig, movieTitle(movieById.get(show.movieId)))) continue;
               alerts.push({
                 chatId,
                 title,
@@ -417,30 +416,47 @@ bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
   const requested = (match?.[1] || "").trim();
 
   try {
-    const movies = (await getMovies()).filter(movie => movie.isNowShowing === true);
+    const movies = await getMovies();
+    const nowShowing = movies.filter(movie => movie.isNowShowing === true);
+    const comingSoon = movies.filter(movie => movie.isNowShowing !== true);
     if (!movies.length) {
-      return bot.sendMessage(msg.chat.id, "এখন Now Showing movie list পাওয়া যাচ্ছে না। পরে আবার চেষ্টা করো।");
+      return bot.sendMessage(msg.chat.id, "এখন Movie API থেকে কোনো movie পাওয়া যাচ্ছে না।");
+    }
+
+    if (!requested) {
+      const list = (items, offset) => items.length
+        ? items.map((movie, i) => (offset + i + 1) + ". " + movieTitle(movie)).join("\n")
+        : "এখন কোনো movie পাওয়া যায়নি।";
+      const message =
+        "🎬 AVAILABLE MOVIES — NOW SHOWING\n" + list(nowShowing, 0) +
+        "\n\n⏳ COMING SOON\n" + list(comingSoon, nowShowing.length) +
+        "\n\n📌 Monitor করতে লিখো:\n/watch (movie name) অথবা /watch (number)\n" +
+        "/watch all — সব listed movie monitor";
+      return bot.sendMessage(msg.chat.id, message);
     }
 
     if (!watches[chatId]) watches[chatId] = { all: false, movies: [] };
 
-    if (!requested || normalize(requested) === "all") {
+    if (normalize(requested) === "all") {
       watches[chatId].all = true;
       watches[chatId].movies = [];
       await saveJson(WATCHES_FILE, watches);
       return bot.sendMessage(msg.chat.id,
-        "✅ সব Now Showing movie monitoring-এ যোগ হয়েছে!\n\n" +
-        "📍 Branches: " + DEFAULTS.branches.join(", ") + "\n" +
-        "🎥 Formats: 2D, 3D\n💺 Seats: " + DEFAULTS.seats.join(", ") +
-        "\n💰 Priority: Lowest ticket price\n\n" +
-        "Seat unavailable থেকে Available হলে alert পাঠানো হবে।");
+        "✅ Now Showing ও Coming Soon — সব movie monitoring-এ যোগ হয়েছে!\n\n" +
+        "📍 Branches: " + DEFAULTS.branches.join(", ") +
+        "\n🎥 Formats: 2D, 3D\n💺 Selectable seats: " + DEFAULTS.seats.join(", ") +
+        "\n\nTicket sale শুরু হলে এবং selected seat Available হলে alert পাঠাবো।");
     }
 
-    const found = movies.find(movie => normalize(movieTitle(movie)) === normalize(requested)) ||
-      movies.find(movie => normalize(movieTitle(movie)).includes(normalize(requested)));
+    const number = Number(requested);
+    const combined = [...nowShowing, ...comingSoon];
+    const found = Number.isInteger(number) && number >= 1 && number <= combined.length
+      ? combined[number - 1]
+      : combined.find(movie => normalize(movieTitle(movie)) === normalize(requested)) ||
+        combined.find(movie => normalize(movieTitle(movie)).includes(normalize(requested)));
     if (!found) {
       return bot.sendMessage(msg.chat.id,
-        "❌ এই নামে Now Showing movie পাওয়া যায়নি। /movies দিয়ে সঠিক নাম দেখো।");
+        "❌ Movie/number পাওয়া যায়নি। /watch পাঠিয়ে list দেখো।");
     }
 
     const title = movieTitle(found);
@@ -450,10 +466,10 @@ bot.onText(/^\/watch(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
     }
     await saveJson(WATCHES_FILE, watches);
     await bot.sendMessage(msg.chat.id,
-      "✅ Monitoring list-এ যোগ হয়েছে!\n\n🎬 Movie: " + title +
+      "✅ Monitoring-এ যোগ হয়েছে!\n\n🎬 Movie: " + title +
+      (found.isNowShowing === true ? "\n📺 Status: Now Showing" : "\n⏳ Status: Coming Soon") +
       "\n📍 Branches: " + DEFAULTS.branches.join(", ") +
-      "\n🎥 Formats: 2D, 3D\n💺 Target seats: " + DEFAULTS.seats.join(", ") +
-      "\n💰 Priority: Lowest ticket price");
+      "\n🎥 Formats: 2D, 3D\n💺 Selectable seats: " + DEFAULTS.seats.join(", "));
   } catch (error) {
     await bot.sendMessage(msg.chat.id, "❌ Watch setup error: " + error.message);
   }
