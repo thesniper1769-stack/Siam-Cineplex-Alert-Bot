@@ -17,7 +17,12 @@ const bot = new TelegramBot(token, { polling: true });
 const API = "https://api.kichole.com";
 const MOVIES_URL = API + "/catalog/api/movies?listing=active&orgId=0ab00001-0000-0000-0000-000000000001";
 const SHOWS_URL = API + "/inventory/api/shows";
-const POLL_INTERVAL_MS = Math.max(60000, Number(process.env.POLL_INTERVAL_MS || 120000));
+const POLL_INTERVAL_MS = Math.max(30000, Number(process.env.POLL_INTERVAL_MS || 60000));
+// The bot focuses on one movie (default: Avengers: Doomsday), even before it is marked Now Showing.
+const FOCUS_MOVIE = (process.env.FOCUS_MOVIE || "doomsday").trim();
+// Set after the first full scan, so existing seats are baselined silently after a restart,
+// while newly listed shows / newly opened sales alert immediately.
+let baselineDone = false;
 const DATA_DIR = process.env.DATA_DIR || "./data";
 const WATCHES_FILE = path.join(DATA_DIR, "watches.json");
 const STATE_FILE = path.join(DATA_DIR, "seat-state.json");
@@ -209,11 +214,12 @@ async function scanOnce() {
   scanRunning = true;
   try {
     const [movies, shows] = await Promise.all([getMovies(), getShows()]);
-    const nowShowing = movies.filter(movie => movie.isNowShowing === true);
-    const movieById = new Map(nowShowing.map(movie => [movie.id, movie]));
-    const watchedChats = Object.entries(watches).filter(([, config]) =>
-      config && (config.all === true || (Array.isArray(config.movies) && config.movies.length))
+    const focusMovies = movies.filter(movie =>
+      normalize(movieTitle(movie)).includes(normalize(FOCUS_MOVIE))
     );
+    const movieById = new Map(focusMovies.map(movie => [movie.id, movie]));
+    // Every chat that ran /watch (and has not stopped) receives the focus-movie alerts.
+    const watchedChats = Object.entries(watches).filter(([, config]) => config);
 
     if (!watchedChats.length) {
       lastScanAt = new Date().toISOString();
@@ -228,7 +234,7 @@ async function scanOnce() {
       if (!showIsInFuture(show)) return false;
       if (!DEFAULTS.formats.includes(showFormat(show))) return false;
       if (String(show.status || "").toLowerCase() !== "selling") return false;
-      return watchedChats.some(([, config]) => isWatched(config, movieTitle(movie)));
+      return true;
     });
 
     const alerts = [];
@@ -260,10 +266,10 @@ async function scanOnce() {
           const current = isAvailable(seat) ? "available" : String(seat.status || "unknown").toLowerCase();
           const previous = seatState[stateKey];
 
-          // First observation is a baseline; notify only on a later transition to Available.
-          if (previous !== undefined && previous !== "available" && current === "available") {
-            for (const [chatId, config] of watchedChats) {
-              if (!isWatched(config, title)) continue;
+          // Alert on Unavailable -> Available. A seat first seen as Available (new show or sales just
+          // opened) also alerts, except during the first scan after startup, which is a silent baseline.
+          if (current === "available" && previous !== "available" && (previous !== undefined || baselineDone)) {
+            for (const [chatId] of watchedChats) {
               alerts.push({
                 chatId,
                 title,
@@ -291,7 +297,15 @@ async function scanOnce() {
       return a.price - b.price;
     });
 
-    for (const alert of alerts) {
+    // One message per show per chat, listing all newly available target seats.
+    const grouped = new Map();
+    for (const item of alerts) {
+      const key = item.chatId + "|" + item.showId;
+      if (!grouped.has(key)) grouped.set(key, { ...item, seat: [] });
+      grouped.get(key).seat.push(item.seat);
+    }
+
+    for (const alert of grouped.values()) {
       const message =
         "🎟️ SEAT AVAILABLE!\n\n" +
         "🎬 Movie: " + alert.title + "\n" +
@@ -299,7 +313,7 @@ async function scanOnce() {
         "📅 Date: " + alert.date + "\n" +
         "🕒 Showtime: " + alert.time + "\n" +
         "🎥 Format: " + alert.format + "\n" +
-        "💺 Seat: " + alert.seat + "\n" +
+        "💺 Seat: " + alert.seat.join(", ") + "\n" +
         "💰 Lowest listed ticket price: " + formatPrice(alert.price) + "\n\n" +
         "Booking site: https://ticket.cineplexbd.com/";
       try {
@@ -310,6 +324,7 @@ async function scanOnce() {
     }
 
     await saveJson(STATE_FILE, seatState);
+    baselineDone = true;
     lastScanAt = new Date().toISOString();
     lastScanError = null;
   } catch (error) {
@@ -457,6 +472,7 @@ bot.onText(/^\/status(?:@\w+)?$/i, async msg => {
   await bot.sendMessage(msg.chat.id,
     "🤖 Bot Status: Online\n\n" +
     "🎬 Monitoring: " + count + "\n" +
+    "🎯 Focus movie: " + FOCUS_MOVIE + "\n" +
     "📍 Branches: 3\n🎥 Formats: 2\n💺 Target seats: 12\n" +
     "⏱️ Scan interval: " + Math.round(POLL_INTERVAL_MS / 1000) + " seconds\n" +
     "🕒 Last scan: " + (lastScanAt || "Not completed yet") + "\n" +
