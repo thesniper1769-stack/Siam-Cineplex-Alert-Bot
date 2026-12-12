@@ -30,6 +30,7 @@ let baselineDone = false;
 const DATA_DIR = process.env.DATA_DIR || "./data";
 const WATCHES_FILE = path.join(DATA_DIR, "watches.json");
 const STATE_FILE = path.join(DATA_DIR, "seat-state.json");
+const HISTORY_FILE = path.join(DATA_DIR, "alert-history.json");
 
 const DEFAULTS = {
   branches: ["Bashundhara", "Shimanto", "Centrepoint"],
@@ -51,6 +52,7 @@ const VENUES = {
 
 let watches = {};
 let seatState = {};
+let alertHistory = [];
 let movieCache = [];
 let movieCacheAt = 0;
 let showDetailCache = new Map();
@@ -124,6 +126,8 @@ async function saveJson(file, value) {
 async function loadStorage() {
   watches = await loadJson(WATCHES_FILE, {});
   seatState = await loadJson(STATE_FILE, {});
+  alertHistory = await loadJson(HISTORY_FILE, []);
+  if (!Array.isArray(alertHistory)) alertHistory = [];
   if (!watches || typeof watches !== "object" || Array.isArray(watches)) watches = {};
   if (!seatState || typeof seatState !== "object" || Array.isArray(seatState)) seatState = {};
 }
@@ -351,6 +355,21 @@ async function scanOnce() {
         "Booking site: https://ticket.cineplexbd.com/";
       try {
         await bot.sendMessage(alert.chatId, message, { disable_web_page_preview: true });
+        alertHistory.unshift({
+          timestamp: new Date().toISOString(),
+          chatId: String(alert.chatId),
+          type: alert.saleStarted && alert.seat.length ? "Sale started + seat available" :
+            alert.saleStarted ? "Sale started" : "Seat available",
+          movie: alert.title,
+          branch: alert.branch,
+          date: alert.date,
+          time: alert.time,
+          format: alert.format,
+          seats: alert.seat,
+          price: alert.price
+        });
+        alertHistory = alertHistory.slice(0, 100);
+        await saveJson(HISTORY_FILE, alertHistory);
       } catch (error) {
         console.error("Telegram alert failed for chat " + alert.chatId + ":", error.message);
       }
@@ -548,6 +567,24 @@ bot.onText(/^\/stop(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
   if (!config.movies.length && !config.all) delete watches[chatId];
   await saveJson(WATCHES_FILE, watches);
   await bot.sendMessage(msg.chat.id, "🛑 Stopped: " + removed);
+});
+
+bot.onText(/^\/history(?:@\w+)?(?:\s+(\d+))?$/i, async (msg, match) => {
+  const limit = Math.min(20, Math.max(1, Number(match?.[1] || 10)));
+  const entries = alertHistory.filter(item => String(item.chatId) === String(msg.chat.id)).slice(0, limit);
+  if (!entries.length) {
+    return bot.sendMessage(msg.chat.id, "📜 এখনো কোনো Alert History নেই।");
+  }
+  const lines = entries.map((item, index) => {
+    const date = new Date(item.timestamp).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" });
+    return (index + 1) + ". " + item.type + "\n🎬 " + item.movie +
+      "\n📍 " + item.branch + " | " + item.date + " " + item.time +
+      "\n🎥 " + item.format +
+      (item.seats?.length ? "\n💺 " + item.seats.join(", ") : "") +
+      "\n💰 " + formatPrice(item.price) + "\n🕒 " + date;
+  });
+  await bot.sendMessage(msg.chat.id, "📜 RECENT ALERT HISTORY (latest " + entries.length + ")\n\n" +
+    lines.join("\n\n"), { disable_web_page_preview: true });
 });
 
 bot.onText(/^\/uptime(?:@\w+)?$/i, async msg => {
