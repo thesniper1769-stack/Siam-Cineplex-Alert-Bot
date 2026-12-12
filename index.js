@@ -1,6 +1,7 @@
 import TelegramBot from "node-telegram-bot-api";
 import dotenv from "dotenv";
 import fs from "node:fs/promises";
+import http from "node:http";
 import path from "node:path";
 
 dotenv.config();
@@ -541,6 +542,32 @@ bot.onText(/^\/testsite(?:@\w+)?$/i, async msg => {
 });
 
 bot.on("polling_error", error => console.error("Telegram polling error:", error.message));
+
+// Render Web Services must listen on $PORT, otherwise the new deploy is never marked live
+// and the old instance keeps polling alongside it (Telegram 409 Conflict).
+const PORT = Number(process.env.PORT || 10000);
+const healthServer = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+  res.end("Siam Cineplex Alert Bot is running. Last scan: " + (lastScanAt || "not completed yet") + "\n");
+});
+healthServer.listen(PORT, "0.0.0.0", () => console.log("Health server listening on port " + PORT));
+
+// Stop Telegram polling cleanly when Render replaces or stops this instance.
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(signal + " received, stopping polling...");
+  try {
+    await bot.stopPolling();
+  } catch (error) {
+    console.error("stopPolling failed:", error.message);
+  }
+  healthServer.close();
+  process.exit(0);
+}
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
 
 await loadStorage();
 console.log("Siam Cineplex Alert Bot is running. Poll interval: " + POLL_INTERVAL_MS + "ms");
