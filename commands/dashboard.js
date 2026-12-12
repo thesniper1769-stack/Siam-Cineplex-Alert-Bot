@@ -1,4 +1,4 @@
-// dashboard command module. Remove this file to disable the command.
+// dashboard command. Delete this file to disable it.
 export default function registerCommand(ctx) {
   const { bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, movieCache, movieCacheAt, showDetailCache, scanRunning, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard } = ctx;
   bot.onText(/^\/dashboard(?:@\w+)?$/i, async msg => {
@@ -20,5 +20,5 @@ export default function registerCommand(ctx) {
     "\n⏱️ Scan gap: " + (POLL_INTERVAL_MS / 1000) + "s" +
     "\n🩺 Last scan: " + (ctx.lastScanAt || "Pending") +
     (ctx.lastScanError ? "\n⚠️ API: " + ctx.lastScanError : "\n✅ API: Healthy"));
-})
+});
 }
