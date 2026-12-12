@@ -17,7 +17,10 @@ const bot = new TelegramBot(token, { polling: true });
 const API = "https://api.kichole.com";
 const MOVIES_URL = API + "/catalog/api/movies?listing=active&orgId=0ab00001-0000-0000-0000-000000000001";
 const SHOWS_URL = API + "/inventory/api/shows";
-const POLL_INTERVAL_MS = Math.max(30000, Number(process.env.POLL_INTERVAL_MS || 60000));
+// Gap between the END of one scan and the START of the next (scans never overlap).
+const POLL_INTERVAL_MS = Math.max(2000, Number(process.env.POLL_INTERVAL_MS || 2000));
+// After a failed scan (API error, rate limit, block) wait longer so the server is not hammered.
+const ERROR_BACKOFF_MS = 30000;
 // The bot focuses on one movie (default: Avengers: Doomsday), even before it is marked Now Showing.
 const FOCUS_MOVIE = (process.env.FOCUS_MOVIE || "doomsday").trim();
 // Set after the first full scan, so existing seats are baselined silently after a restart,
@@ -474,7 +477,7 @@ bot.onText(/^\/status(?:@\w+)?$/i, async msg => {
     "🎬 Monitoring: " + count + "\n" +
     "🎯 Focus movie: " + FOCUS_MOVIE + "\n" +
     "📍 Branches: 3\n🎥 Formats: 2\n💺 Target seats: 12\n" +
-    "⏱️ Scan interval: " + Math.round(POLL_INTERVAL_MS / 1000) + " seconds\n" +
+    "⏱️ Scan gap: " + (POLL_INTERVAL_MS / 1000) + " seconds (after each scan)\n" +
     "🕒 Last scan: " + (lastScanAt || "Not completed yet") + "\n" +
     (lastScanError ? "⚠️ Last error: " + lastScanError : "✅ API scan status: OK"));
 });
@@ -587,5 +590,11 @@ process.on("SIGINT", () => shutdown("SIGINT"));
 
 await loadStorage();
 console.log("Siam Cineplex Alert Bot is running. Poll interval: " + POLL_INTERVAL_MS + "ms");
-scanOnce();
-setInterval(scanOnce, POLL_INTERVAL_MS);
+async function scanLoop() {
+  while (!shuttingDown) {
+    await scanOnce();
+    const wait = lastScanError ? Math.max(POLL_INTERVAL_MS, ERROR_BACKOFF_MS) : POLL_INTERVAL_MS;
+    await new Promise(resolve => setTimeout(resolve, wait));
+  }
+}
+scanLoop();
