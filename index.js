@@ -516,11 +516,13 @@ bot.onText(/^\/stop(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
 
 bot.onText(/^\/status(?:@\w+)?$/i, async msg => {
   const config = watches[String(msg.chat.id)];
-  const count = config?.all ? "All Now Showing" : (config?.movies || []).length;
+  const count = config?.all ? "All listed movies" : (config?.movies || []).length;
+  const selectedMovies = config?.all ? "All listed movies" :
+    ((config?.movies || []).length ? config.movies.join(", ") : "None");
   await bot.sendMessage(msg.chat.id,
     "🤖 Bot Status: Online\n\n" +
     "🎬 Monitoring: " + count + "\n" +
-    "🎯 Focus movie: " + FOCUS_MOVIE + "\n" +
+    "🎞️ Selected movies: " + selectedMovies + "\n" +
     "📍 Branches: 3\n🎥 Formats: 2\n💺 Target seats: 12\n" +
     "⏱️ Scan gap: " + (POLL_INTERVAL_MS / 1000) + " seconds (after each scan)\n" +
     "🕒 Last scan: " + (lastScanAt || "Not completed yet") + "\n" +
