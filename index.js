@@ -245,6 +245,26 @@ async function scanOnce() {
     const alerts = [];
 
     for (const show of candidates) {
+      const showStateKey = "__show__:" + String(show.id);
+      const knownShow = seatState[showStateKey] === "known";
+      if (!knownShow && baselineDone) {
+        const movie = movieById.get(show.movieId);
+        for (const [chatId, chatConfig] of watchedChats) {
+          if (!isWatched(chatConfig, movieTitle(movie))) continue;
+          alerts.push({
+            chatId,
+            title: movieTitle(movie),
+            branch: VENUES[String(show.venueId)],
+            date: show.date,
+            time: show.time,
+            format: showFormat(show),
+            price: null,
+            showId: show.id,
+            showAdded: true
+          });
+        }
+      }
+      seatState[showStateKey] = "known";
       try {
         const [availability, details] = await Promise.all([
           apiGet(API + "/inventory/api/shows/" + encodeURIComponent(show.id) + "/availability"),
@@ -328,21 +348,28 @@ async function scanOnce() {
       return a.price - b.price;
     });
 
-    // One message per show per chat; combine sale-start and newly available seat events.
+    // One message per show per chat; combine showtime, sale-start and seat events.
     const grouped = new Map();
     for (const item of alerts) {
       const key = item.chatId + "|" + item.showId;
-      if (!grouped.has(key)) grouped.set(key, { ...item, seat: [], saleStarted: false });
+      if (!grouped.has(key)) grouped.set(key, { ...item, seat: [], saleStarted: false, showAdded: false });
       if (item.seat) grouped.get(key).seat.push(item.seat);
       if (item.saleStarted) grouped.get(key).saleStarted = true;
+      if (item.showAdded) grouped.get(key).showAdded = true;
     }
 
     for (const alert of grouped.values()) {
-      const eventTitle = alert.saleStarted && alert.seat.length
-        ? "🎟️ TICKET SALE STARTED + SEAT AVAILABLE!"
-        : alert.saleStarted
-          ? "🎟️ TICKET SALE STARTED!"
-          : "🎟️ SEAT AVAILABLE!";
+      const eventTitle = alert.showAdded && alert.saleStarted
+        ? "🆕 NEW SHOWTIME + TICKET SALE STARTED!"
+        : alert.showAdded && alert.seat.length
+          ? "🆕 NEW SHOWTIME + SEAT AVAILABLE!"
+          : alert.showAdded
+            ? "🆕 NEW SHOWTIME ADDED!"
+            : alert.saleStarted && alert.seat.length
+              ? "🎟️ TICKET SALE STARTED + SEAT AVAILABLE!"
+              : alert.saleStarted
+                ? "🎟️ TICKET SALE STARTED!"
+                : "🎟️ SEAT AVAILABLE!";
       const message =
         eventTitle + "\n\n" +
         "🎬 Movie: " + alert.title + "\n" +
@@ -351,6 +378,7 @@ async function scanOnce() {
         "🕒 Showtime: " + alert.time + "\n" +
         "🎥 Format: " + alert.format + "\n" +
         (alert.seat.length ? "💺 Seat: " + alert.seat.join(", ") + "\n" : "") +
+        (alert.showAdded ? "🆕 A new showtime has appeared in the schedule.\n" : "") +
         "💰 Lowest listed ticket price: " + formatPrice(alert.price) + "\n\n" +
         "Booking site: https://ticket.cineplexbd.com/";
       try {
@@ -358,8 +386,9 @@ async function scanOnce() {
         alertHistory.unshift({
           timestamp: new Date().toISOString(),
           chatId: String(alert.chatId),
-          type: alert.saleStarted && alert.seat.length ? "Sale started + seat available" :
-            alert.saleStarted ? "Sale started" : "Seat available",
+          type: alert.showAdded ? "New showtime added" :
+            alert.saleStarted && alert.seat.length ? "Sale started + seat available" :
+              alert.saleStarted ? "Sale started" : "Seat available",
           movie: alert.title,
           branch: alert.branch,
           date: alert.date,
