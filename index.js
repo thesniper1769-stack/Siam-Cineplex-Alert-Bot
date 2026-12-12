@@ -13,6 +13,7 @@ if (!token) {
 }
 
 const bot = new TelegramBot(token, { polling: true });
+const BOT_STARTED_AT = Date.now();
 
 const API = "https://api.kichole.com";
 const MOVIES_URL = API + "/catalog/api/movies?listing=active&orgId=0ab00001-0000-0000-0000-000000000001";
@@ -512,6 +513,23 @@ bot.onText(/^\/stop(?:@\w+)?(?:\s+(.+))?$/i, async (msg, match) => {
   if (!config.movies.length && !config.all) delete watches[chatId];
   await saveJson(WATCHES_FILE, watches);
   await bot.sendMessage(msg.chat.id, "🛑 Stopped: " + removed);
+});
+
+bot.onText(/^\/uptime(?:@\w+)?$/i, async msg => {
+  const totalSeconds = Math.floor((Date.now() - BOT_STARTED_AT) / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts = [];
+  if (days) parts.push(days + " day" + (days === 1 ? "" : "s"));
+  if (hours) parts.push(hours + " hour" + (hours === 1 ? "" : "s"));
+  if (minutes) parts.push(minutes + " minute" + (minutes === 1 ? "" : "s"));
+  parts.push(seconds + " second" + (seconds === 1 ? "" : "s"));
+  await bot.sendMessage(msg.chat.id,
+    "⏳ Bot Uptime: " + parts.join(", ") +
+    "\n🟢 Bot started: " + new Date(BOT_STARTED_AT).toLocaleString("en-GB", { timeZone: "Asia/Dhaka" }) +
+    " (Bangladesh time)");
 });
 
 bot.onText(/^\/status(?:@\w+)?$/i, async msg => {
