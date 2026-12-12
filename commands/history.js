@@ -1,9 +1,9 @@
 // history command module. Remove this file to disable the command.
 export default function registerCommand(ctx) {
-  const { bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, alertHistory, movieCache, movieCacheAt, showDetailCache, scanRunning, lastScanAt, lastScanError, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard } = ctx;
+  const { bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, movieCache, movieCacheAt, showDetailCache, scanRunning, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard } = ctx;
   bot.onText(/^\/history(?:@\w+)?(?:\s+(\d+))?$/i, async (msg, match) => {
   const limit = Math.min(20, Math.max(1, Number(match?.[1] || 10)));
-  const entries = alertHistory.filter(item => String(item.chatId) === String(msg.chat.id)).slice(0, limit);
+  const entries = ctx.alertHistory.filter(item => String(item.chatId) === String(msg.chat.id)).slice(0, limit);
   if (!entries.length) {
     return bot.sendMessage(msg.chat.id, "📜 এখনো কোনো Alert History নেই।");
   }
