@@ -127,12 +127,21 @@ async function saveJson(file, value) {
 }
 
 async function loadStorage() {
-  watches = await loadJson(WATCHES_FILE, {});
-  seatState = await loadJson(STATE_FILE, {});
-  alertHistory = await loadJson(HISTORY_FILE, []);
-  if (!Array.isArray(alertHistory)) alertHistory = [];
-  if (!watches || typeof watches !== "object" || Array.isArray(watches)) watches = {};
-  if (!seatState || typeof seatState !== "object" || Array.isArray(seatState)) seatState = {};
+  const storedWatches = await loadJson(WATCHES_FILE, {});
+  const storedSeatState = await loadJson(STATE_FILE, {});
+  const storedHistory = await loadJson(HISTORY_FILE, []);
+
+  for (const key of Object.keys(watches)) delete watches[key];
+  if (storedWatches && typeof storedWatches === "object" && !Array.isArray(storedWatches)) {
+    Object.assign(watches, storedWatches);
+  }
+
+  for (const key of Object.keys(seatState)) delete seatState[key];
+  if (storedSeatState && typeof storedSeatState === "object" && !Array.isArray(storedSeatState)) {
+    Object.assign(seatState, storedSeatState);
+  }
+
+  alertHistory.splice(0, alertHistory.length, ...(Array.isArray(storedHistory) ? storedHistory : []));
 }
 
 async function getMovies(force = false) {
