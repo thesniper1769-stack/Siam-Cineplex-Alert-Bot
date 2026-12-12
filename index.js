@@ -249,7 +249,30 @@ async function scanOnce() {
           getShowDetails(show.id)
         ]);
 
-        if (availability.onlineSalesOpen === false || availability.salesWindowOpen === false) {
+        const saleOpen = availability.onlineSalesOpen === true && availability.salesWindowOpen !== false;
+        const saleStateKey = "__sale__:" + String(show.id);
+        const previousSaleState = seatState[saleStateKey];
+
+        // Alert once when online ticket sales are first detected as open (including first discovery).
+        // Persist the state so restarts do not generate duplicate sale-start alerts.
+        if (saleOpen && previousSaleState !== "open") {
+          for (const [chatId] of watchedChats) {
+            alerts.push({
+              chatId,
+              title: movieTitle(movieById.get(show.movieId)),
+              branch: VENUES[String(show.venueId)],
+              date: show.date,
+              time: show.time,
+              format: showFormat(show),
+              price: priceFromDetails(details),
+              showId: show.id,
+              saleStarted: true
+            });
+          }
+        }
+        seatState[saleStateKey] = saleOpen ? "open" : "closed";
+
+        if (!saleOpen) {
           continue;
         }
 
@@ -300,23 +323,29 @@ async function scanOnce() {
       return a.price - b.price;
     });
 
-    // One message per show per chat, listing all newly available target seats.
+    // One message per show per chat; combine sale-start and newly available seat events.
     const grouped = new Map();
     for (const item of alerts) {
       const key = item.chatId + "|" + item.showId;
-      if (!grouped.has(key)) grouped.set(key, { ...item, seat: [] });
-      grouped.get(key).seat.push(item.seat);
+      if (!grouped.has(key)) grouped.set(key, { ...item, seat: [], saleStarted: false });
+      if (item.seat) grouped.get(key).seat.push(item.seat);
+      if (item.saleStarted) grouped.get(key).saleStarted = true;
     }
 
     for (const alert of grouped.values()) {
+      const eventTitle = alert.saleStarted && alert.seat.length
+        ? "🎟️ TICKET SALE STARTED + SEAT AVAILABLE!"
+        : alert.saleStarted
+          ? "🎟️ TICKET SALE STARTED!"
+          : "🎟️ SEAT AVAILABLE!";
       const message =
-        "🎟️ SEAT AVAILABLE!\n\n" +
+        eventTitle + "\n\n" +
         "🎬 Movie: " + alert.title + "\n" +
         "📍 Branch: " + alert.branch + "\n" +
         "📅 Date: " + alert.date + "\n" +
         "🕒 Showtime: " + alert.time + "\n" +
         "🎥 Format: " + alert.format + "\n" +
-        "💺 Seat: " + alert.seat.join(", ") + "\n" +
+        (alert.seat.length ? "💺 Seat: " + alert.seat.join(", ") + "\n" : "") +
         "💰 Lowest listed ticket price: " + formatPrice(alert.price) + "\n\n" +
         "Booking site: https://ticket.cineplexbd.com/";
       try {
