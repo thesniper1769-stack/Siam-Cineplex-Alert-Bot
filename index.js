@@ -4,24 +4,6 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
 
-import registerStart from "./commands/start.js";
-import registerHelp from "./commands/help.js";
-import registerMovies from "./commands/movies.js";
-import registerWatch from "./commands/watch.js";
-import registerList from "./commands/list.js";
-import registerStop from "./commands/stop.js";
-import registerHistory from "./commands/history.js";
-import registerDashboard from "./commands/dashboard.js";
-import registerSettings from "./commands/settings.js";
-import registerAlerts from "./commands/alerts.js";
-import registerBranch from "./commands/branch.js";
-import registerFormat from "./commands/format.js";
-import registerPrice from "./commands/price.js";
-import registerUptime from "./commands/uptime.js";
-import registerStatus from "./commands/status.js";
-import registerTestsite from "./commands/testsite.js";
-import registerSeatPicker from "./commands/seat-picker.js";
-
 dotenv.config();
 
 const token = process.env.BOT_TOKEN;
@@ -511,24 +493,29 @@ function seatPickerKeyboard(chatId, selectedSeats) {
 
 
 // Central command context: command modules are isolated under /commands.
-const commandContext = { bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, alertHistory, movieCache, movieCacheAt, showDetailCache, scanRunning, lastScanAt, lastScanError, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard };
-registerStart(commandContext);
-registerHelp(commandContext);
-registerMovies(commandContext);
-registerWatch(commandContext);
-registerList(commandContext);
-registerStop(commandContext);
-registerHistory(commandContext);
-registerDashboard(commandContext);
-registerSettings(commandContext);
-registerAlerts(commandContext);
-registerBranch(commandContext);
-registerFormat(commandContext);
-registerPrice(commandContext);
-registerUptime(commandContext);
-registerStatus(commandContext);
-registerTestsite(commandContext);
-registerSeatPicker(commandContext);
+const commandContext = { bot, BOT_STARTED_AT, API, MOVIES_URL, SHOWS_URL, POLL_INTERVAL_MS, ERROR_BACKOFF_MS, baselineDone, DATA_DIR, WATCHES_FILE, STATE_FILE, HISTORY_FILE, DEFAULTS, VENUES, watches, seatState, movieCache, movieCacheAt, showDetailCache, scanRunning, bangladeshDate, normalize, movieTitle, extractArray, apiGet, loadJson, saveJson, loadStorage, getMovies, getShows, showIsInFuture, showFormat, priceFromDetails, getShowDetails, seatLabel, isAvailable, formatPrice, isWatched, chatAllowsShow, chatAlertEnabled, scanOnce, seatPickerKeyboard,
+  get alertHistory() { return alertHistory; },
+  get lastScanAt() { return lastScanAt; },
+  get lastScanError() { return lastScanError; }
+};
+
+async function loadCommandModule(name) {
+  try {
+    const module = await import("./commands/" + name + ".js");
+    if (typeof module.default === "function") module.default(commandContext);
+    console.log("Loaded command module: " + name);
+  } catch (error) {
+    if (error.code === "ERR_MODULE_NOT_FOUND") {
+      console.log("Command module disabled or missing: " + name);
+      return;
+    }
+    throw error;
+  }
+}
+
+for (const commandName of ["start","help","movies","watch","list","stop","history","dashboard","settings","alerts","branch","format","price","uptime","status","testsite","seat-picker"]) {
+  await loadCommandModule(commandName);
+}
 
 bot.on("polling_error", error => console.error("Telegram polling error:", error.message));
 
