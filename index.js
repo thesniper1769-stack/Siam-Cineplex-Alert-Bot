@@ -130,12 +130,22 @@ async function saveJson(file, value) {
 }
 
 async function loadStorage() {
-  watches = await loadJson(WATCHES_FILE, {});
-  seatState = await loadJson(STATE_FILE, {});
+  const loadedWatches = await loadJson(WATCHES_FILE, {});
+  const loadedSeatState = await loadJson(STATE_FILE, {});
   alertHistory = await loadJson(HISTORY_FILE, []);
   if (!Array.isArray(alertHistory)) alertHistory = [];
-  if (!watches || typeof watches !== "object" || Array.isArray(watches)) watches = {};
-  if (!seatState || typeof seatState !== "object" || Array.isArray(seatState)) seatState = {};
+
+  // Preserve object identity: command modules receive these objects before storage loads.
+  // Reassigning watches/seatState here leaves command modules holding stale empty objects.
+  for (const key of Object.keys(watches)) delete watches[key];
+  if (loadedWatches && typeof loadedWatches === "object" && !Array.isArray(loadedWatches)) {
+    Object.assign(watches, loadedWatches);
+  }
+
+  for (const key of Object.keys(seatState)) delete seatState[key];
+  if (loadedSeatState && typeof loadedSeatState === "object" && !Array.isArray(loadedSeatState)) {
+    Object.assign(seatState, loadedSeatState);
+  }
 }
 
 async function ensurePriorityWatch() {
