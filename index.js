@@ -27,6 +27,8 @@ const ERROR_BACKOFF_MS = 30000;
 // while newly listed shows / newly opened sales alert immediately.
 let baselineDone = false;
 const DATA_DIR = process.env.DATA_DIR || "./data";
+// Always monitor Avengers: Doomsday for the private Telegram chat configured in Render.
+const PRIORITY_CHAT_ID = String(process.env.PRIORITY_CHAT_ID || "").trim();
 const WATCHES_FILE = path.join(DATA_DIR, "watches.json");
 const STATE_FILE = path.join(DATA_DIR, "seat-state.json");
 const HISTORY_FILE = path.join(DATA_DIR, "alert-history.json");
@@ -136,6 +138,24 @@ async function loadStorage() {
   if (!seatState || typeof seatState !== "object" || Array.isArray(seatState)) seatState = {};
 }
 
+async function ensurePriorityWatch() {
+  if (!PRIORITY_CHAT_ID) return;
+  const current = watches[PRIORITY_CHAT_ID] && typeof watches[PRIORITY_CHAT_ID] === "object"
+    ? watches[PRIORITY_CHAT_ID]
+    : { all: false, movies: [], seats: DEFAULTS.seats.slice() };
+  if (!Array.isArray(current.movies)) current.movies = [];
+  if (!current.movies.some(item => normalize(item) === normalize("Avengers: Doomsday"))) {
+    current.movies.push("Avengers: Doomsday");
+  }
+  current.all = current.all === true;
+  current.branches = [...new Set([...(Array.isArray(current.branches) ? current.branches : []), ...DEFAULTS.branches])];
+  current.formats = [...new Set([...(Array.isArray(current.formats) ? current.formats : []), ...DEFAULTS.formats])];
+  if (!Array.isArray(current.seats) || !current.seats.length) current.seats = DEFAULTS.seats.slice();
+  current.alerts = { ...(current.alerts || {}), seat: true, sale: true, show: true };
+  watches[PRIORITY_CHAT_ID] = current;
+  await saveJson(WATCHES_FILE, watches);
+}
+
 async function getMovies(force = false) {
   if (!force && movieCache.length && Date.now() - movieCacheAt < 5 * 60 * 1000) {
     return movieCache;
@@ -235,6 +255,7 @@ async function scanOnce() {
   if (scanRunning) return;
   scanRunning = true;
   try {
+    await ensurePriorityWatch();
     const [movies, shows] = await Promise.all([getMovies(), getShows()]);
     const movieById = new Map(movies.map(movie => [movie.id, movie]));
     // Each chat receives alerts only for movies selected with /watch.
@@ -510,6 +531,8 @@ process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
 
 await loadStorage();
+await ensurePriorityWatch();
+if (!PRIORITY_CHAT_ID) console.warn("PRIORITY_CHAT_ID is missing; Avengers: Doomsday priority watch is not assigned to a Telegram chat.");
 console.log("Siam Cineplex Alert Bot is running. Poll interval: " + POLL_INTERVAL_MS + "ms");
 async function scanLoop() {
   while (!shuttingDown) {
