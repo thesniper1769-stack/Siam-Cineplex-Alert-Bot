@@ -1,9 +1,14 @@
 # Kotha — Random Stranger Text Chat
 
-This folder is reserved for the Kotha chat app, separate from the Star Cineplex alert bot.
+Kotha UI prototype plus a basic Node.js/Socket.IO anonymous queue-and-message backend.
 
-Current source upload in this chat is a single HTML prototype. Features shown include random 1-on-1 pairing UI, themed rooms, language/region/age filters, interests, safe-mode strikes, mini-games, voice-note UI, mutual-friend UI, vibe badges, reporting and skipping.
+## Run
+`npm install` then `npm start`; open http://localhost:3000. Health endpoint: /health.
 
-**Note:** A standalone HTML interface does not provide live stranger matching, chat transport, persistent moderation, or user presence. Those require a server/backend (for example Node.js + WebSocket/Socket.IO) before deploying as a real multi-user service.
+## Render
+Create a separate Render Web Service from this repo, Root Directory `Kotha-Chat`, Build `npm install`, Start `npm start`, Node 20+.
 
-Keep Kotha's dependencies, server code, environment variables, and deployment settings inside this folder; do not modify the Alert-Bot project when working on Kotha.
+## Important
+The uploaded HTML is a UI prototype with simulated persona replies. The Socket.IO matchmaking and message-relay backend is implemented, but the existing HTML chat handlers must still be wired to the socket events before real strangers can chat from the page. Do not market it as fully live yet.
+
+Production checklist: persistent moderation/report review, rate limiting, abuse prevention, ban storage, privacy/terms/age policy/data retention, and restrict ALLOWED_ORIGIN (initial default * is permissive).
